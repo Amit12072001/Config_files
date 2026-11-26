@@ -32,7 +32,7 @@ if not exist ".venv" (
 		echo Reinstalling python venv...
 		rmdir /s /q ".venv"
 		python -m venv .venv
-		color 2A
+		color 0A
 		echo Python Virtual Environment is reinstalled.
 	) else (
 		echo Keeping existing virtual environment.
