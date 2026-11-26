@@ -7,7 +7,7 @@ echo Looking for ".venv" folder...
 if not exist ".venv" (
 	echo Could Not Find ".venv"
 	echo Creating Python Virtual Environment Folder ".venv" ....
-	py -m venv .venv
+	python -m venv .venv
 	
 	if exist ".venv" (
 		color 0A
@@ -31,7 +31,7 @@ if not exist ".venv" (
 	if "!reinstallVenv!"=="1" (
 		echo Reinstalling python venv...
 		rmdir /s /q ".venv"
-		py -m venv .venv
+		python -m venv .venv
 		color 2A
 		echo Python Virtual Environment is reinstalled.
 	) else (
