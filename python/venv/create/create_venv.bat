@@ -19,7 +19,7 @@ if not exist ".venv" (
 	echo %YELLOW%Could Not Find ".venv" %RESET%
 	echo %CYAN%Would you like to create Python Virtual Environment%RESET%
 	set "install_response="
-	set /p install_response=[Y/n]
+	set /p install_response=[Y/n]:: 
 	if /i "!install_response!"=="n" (
 		pause
 		exit
@@ -38,7 +38,7 @@ if not exist ".venv" (
 	echo Would you like to reinstall the virtual environment?%YELLOW%
 	
 	set "Response="
-	set /p Response=[Y/n]: 
+	set /p Response=[Y/n]:: 
 	
 	set "reinstallVenv=0"
 	if /i "!Response!"=="Y" set "reinstallVenv=1"
