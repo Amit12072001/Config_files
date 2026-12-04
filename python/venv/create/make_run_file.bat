@@ -47,8 +47,8 @@ if not exist "%PY_FILE%" (
 
 echo.
 echo   %WHITE%%BOLD%Select Runner Shell:%RESET%
-echo     %CYAN%[1]%RESET% PowerShell %GRAY%(Activate.ps1, -NoExit, Bypass policy)%RESET%
-echo     %CYAN%[2]%RESET% Normal CMD %GRAY%(activate.bat, stays open with pause)%RESET%
+echo     %CYAN%[1]%RESET% PowerShell %GRAY%(Activate.ps1, freezes reqs, -NoExit)%RESET%
+echo     %CYAN%[2]%RESET% Normal CMD %GRAY%(activate.bat, freezes reqs, pause)%RESET%
 echo.
 
 set "SHELL_CHOICE="
@@ -95,7 +95,7 @@ if "%SHELL_CHOICE%"=="1" (
     echo     exit /b 1
     echo ^)
     echo.
-    echo powershell.exe -NoExit -ExecutionPolicy Bypass -Command "Write-Host '========================================' -ForegroundColor DarkCyan; Write-Host ' [VENV] Activating .venv environment...' -ForegroundColor Cyan; & '.venv\Scripts\Activate.ps1'; Write-Host ' [RUN]  Starting %PY_FILE%...' -ForegroundColor Green; Write-Host '========================================' -ForegroundColor DarkCyan; python .\%PY_FILE%"
+    echo powershell.exe -NoExit -ExecutionPolicy Bypass -Command "Write-Host '========================================' -ForegroundColor DarkCyan; Write-Host ' [VENV] Activating .venv environment...' -ForegroundColor Cyan; & '.venv\Scripts\Activate.ps1'; Write-Host ' [REQ]  Updating requirements.txt...' -ForegroundColor Yellow; python -m pip freeze | Out-File -FilePath 'requirements.txt' -Encoding utf8; Write-Host ' [RUN]  Starting %PY_FILE%...' -ForegroundColor Green; Write-Host '========================================' -ForegroundColor DarkCyan; python .\%PY_FILE%"
     ) > "%OUT_BAT%"
 ) else (
     (
@@ -112,6 +112,8 @@ if "%SHELL_CHOICE%"=="1" (
     echo echo ========================================
     echo echo  [VENV] Activating .venv environment...
     echo call ".venv\Scripts\activate.bat"
+    echo echo  [REQ]  Updating requirements.txt...
+    echo python -m pip freeze ^> requirements.txt
     echo echo  [RUN]  Starting %PY_FILE%...
     echo echo ========================================
     echo python "%PY_FILE%"
@@ -128,6 +130,7 @@ echo  %CYAN%------------------------------------------------------%RESET%
 echo   %GREEN%[SUCCESS]%RESET% Created "%OUT_BAT%"
 echo   %GRAY%Target   :%RESET% ".\%PY_FILE%"
 echo   %GRAY%Shell    :%RESET% "%SHELL_LABEL%"
+echo   %GRAY%Reqs     :%RESET% "requirements.txt (auto-updated)"
 echo  %CYAN%------------------------------------------------------%RESET%
 echo.
 
