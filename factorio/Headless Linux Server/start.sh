@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 
+# --- Default Configuration ---
 SAVES_DIR="./saves"
 FACTORIO_BIN="./bin/x64/factorio"
 DATA_DIR="./data"
@@ -11,12 +12,26 @@ THEME_MODE="random"
 LOCKED_THEME="1"
 NAME_MAX=36
 
+LAN_HOST="192.168.0.115"
+LAN_PORT="8000"
+
 C_RESET=$(printf '\033[0m')
 C_BOLD=$(printf '\033[1m')
 C_DIM=$(printf '\033[2m')
 C_GREEN=$(printf '\033[38;2;115;240;155m')
 C_RED=$(printf '\033[38;2;255;105;115m')
 C_WHITE=$(printf '\033[38;2;245;248;255m')
+
+TMP_LIST=""
+LONG_NOTES=""
+DL_NAMES=""
+DL_HREFS=""
+
+cleanup() {
+  rm -f "${TMP_LIST:-}" "${LONG_NOTES:-}" "${DL_NAMES:-}" "${DL_HREFS:-}"
+}
+
+trap 'cleanup' EXIT INT TERM
 
 hex_fg() {
   h=$(printf '%s' "$1" | tr -d '#' | tr '[:upper:]' '[:lower:]')
@@ -52,6 +67,41 @@ pick_theme() {
 
   C1=$(hex_fg "$HEX_START")
   C2=$(hex_fg "$HEX_END")
+}
+
+pad_cell() {
+  str="$1"
+  width="$2"
+  len=$(awk -v s="$str" 'BEGIN { print length(s) }')
+  if [ "$len" -ge "$width" ]; then
+    printf '%s' "$str"
+  else
+    pad=$((width - len))
+    printf '%s%*s' "$str" "$pad" ''
+  fi
+}
+
+shorten_name() {
+  name="$1"
+  max="$2"
+  len=$(awk -v s="$name" 'BEGIN { print length(s) }')
+  if [ "$len" -le "$max" ]; then
+    printf '%s' "$name"
+  else
+    keep=$((max - 3))
+    prefix=$(printf '%s' "$name" | cut -c1-"$keep")
+    printf '%s...' "$prefix"
+  fi
+}
+
+format_mod_parts() {
+  raw=$(stat -c "%y" "$1" | cut -d'.' -f1)
+  ymd=$(printf '%s' "$raw" | awk '{print $1}')
+  hms=$(printf '%s' "$raw" | awk '{print $2}')
+  yyyy=$(printf '%s' "$ymd" | cut -d'-' -f1)
+  mm=$(printf '%s' "$ymd" | cut -d'-' -f2)
+  dd=$(printf '%s' "$ymd" | cut -d'-' -f3)
+  printf '%s-%s-%s %s' "$dd" "$mm" "$yyyy" "$hms"
 }
 
 json_get_val() {
@@ -140,42 +190,15 @@ gather_specs() {
   read_factorio_configs
 }
 
-pad_cell() {
-  str="$1"
-  width="$2"
-  len=$(awk -v s="$str" 'BEGIN { print length(s) }')
-  if [ "$len" -ge "$width" ]; then
-    printf '%s' "$str"
-  else
-    pad=$((width - len))
-    printf '%s%*s' "$str" "$pad" ''
-  fi
-}
+print_setting_row() {
+  key_tag="$1"
+  icon="$2"
+  label="$3"
+  val_colored="$4"
 
-shorten_name() {
-  name="$1"
-  max="$2"
-  len=$(awk -v s="$name" 'BEGIN { print length(s) }')
-  if [ "$len" -le "$max" ]; then
-    printf '%s' "$name"
-  else
-    keep=$((max - 3))
-    prefix=$(printf '%s' "$name" | cut -c1-"$keep")
-    printf '%s...' "$prefix"
-  fi
-}
-
-format_mod_parts() {
-  raw=$(stat -c "%y" "$1" | cut -d'.' -f1)
-  ymd=$(printf '%s' "$raw" | awk '{print $1}')
-  hms=$(printf '%s' "$raw" | awk '{print $2}')
-  yyyy=$(printf '%s' "$ymd" | cut -d'-' -f1)
-  mm=$(printf '%s' "$ymd" | cut -d'-' -f2)
-  dd=$(printf '%s' "$ymd" | cut -d'-' -f3)
-  hh=$(printf '%s' "$hms" | cut -d':' -f1)
-  mi=$(printf '%s' "$hms" | cut -d':' -f2)
-  ss=$(printf '%s' "$hms" | cut -d':' -f3)
-  printf '%s-%s-%s %s:%s:%s(24)' "$dd" "$mm" "$yyyy" "$ss" "$mi" "$hh"
+  left_plain="$key_tag $icon $label"
+  left_padded=$(pad_cell "$left_plain" 29)
+  printf "  %s%s%s : %s\n" "$C_BOLD" "$left_padded" "$C_RESET" "$val_colored"
 }
 
 edit_server_settings_menu() {
@@ -183,16 +206,16 @@ edit_server_settings_menu() {
     read_factorio_configs
     clear
     printf "%s%s⚙ SERVER-SETTINGS.JSON%s %s(%s)%s\n\n" "$C_BOLD" "$C1" "$C_RESET" "$C_DIM" "$SERVER_SETTINGS" "$C_RESET"
-    printf "  %s[1]%s ◆ Server Name        : %s%s%s\n" "$C_BOLD" "$C_RESET" "$C2" "$SRV_NAME" "$C_RESET"
-    printf "  %s[2]%s ◆ Description        : %s%s%s\n" "$C_BOLD" "$C_RESET" "$C2" "$SRV_DESC" "$C_RESET"
-    printf "  %s[3]%s ◆ Max Players        : %s%s%s\n" "$C_BOLD" "$C_RESET" "$C2" "$SRV_MAXP" "$C_RESET"
-    printf "  %s[4]%s ◆ Game Password      : %s%s%s\n" "$C_BOLD" "$C_RESET" "$C2" "$SRV_PASS" "$C_RESET"
-    printf "  %s[5]%s ◆ Public Visibility  : %s%s%s\n" "$C_BOLD" "$C_RESET" "$C2" "$SRV_VIS" "$C_RESET"
-    printf "  %s[6]%s ◆ Autosave Interval  : %s%s%s %s(min)%s\n" "$C_BOLD" "$C_RESET" "$C2" "$SRV_AS_INT" "$C_RESET" "$C_DIM" "$C_RESET"
-    printf "  %s[7]%s ◆ Autosave Slots     : %s%s%s\n" "$C_BOLD" "$C_RESET" "$C2" "$SRV_AS_SLOTS" "$C_RESET"
-    printf "  %s[8]%s ◆ Allow Commands     : %s%s%s %s(true/false/admins-only)%s\n" "$C_BOLD" "$C_RESET" "$C2" "$SRV_CMDS" "$C_RESET" "$C_DIM" "$C_RESET"
-    printf "  %s[9]%s ✦ Open Raw JSON File\n" "$C_BOLD" "$C_RESET"
-    printf "  %s[b]%s ◈ Return\n\n" "$C_BOLD" "$C_RESET"
+    print_setting_row "[1]" "◆" "Server Name"       "${C2}${SRV_NAME}${C_RESET}"
+    print_setting_row "[2]" "◆" "Description"       "${C2}${SRV_DESC}${C_RESET}"
+    print_setting_row "[3]" "◆" "Max Players"       "${C2}${SRV_MAXP}${C_RESET}"
+    print_setting_row "[4]" "◆" "Game Password"     "${C2}${SRV_PASS}${C_RESET}"
+    print_setting_row "[5]" "◆" "Public Visibility" "${C2}${SRV_VIS}${C_RESET}"
+    print_setting_row "[6]" "◆" "Autosave Interval" "${C2}${SRV_AS_INT}${C_RESET} ${C_DIM}(min)${C_RESET}"
+    print_setting_row "[7]" "◆" "Autosave Slots"    "${C2}${SRV_AS_SLOTS}${C_RESET}"
+    print_setting_row "[8]" "◆" "Allow Commands"    "${C2}${SRV_CMDS}${C_RESET} ${C_DIM}(true/false/admins-only)${C_RESET}"
+    print_setting_row "[9]" "✦" "Open Raw JSON File" "${C_DIM}editor${C_RESET}"
+    printf "  %s%s[b] ◈ Return%s\n\n" "$C_BOLD" "$C_RED" "$C_RESET"
 
     printf "%s▸ Select option: %s" "$C_BOLD" "$C_RESET"
     read -r opt || return
@@ -271,12 +294,12 @@ edit_map_gen_menu() {
     read_factorio_configs
     clear
     printf "%s%s⚙ MAP-GEN-SETTINGS.JSON%s %s(%s)%s\n\n" "$C_BOLD" "$C1" "$C_RESET" "$C_DIM" "$MAP_GEN_SETTINGS" "$C_RESET"
-    printf "  %s[1]%s ◆ Seed               : %s%s%s\n" "$C_BOLD" "$C_RESET" "$C2" "$MAP_SEED" "$C_RESET"
-    printf "  %s[2]%s ◆ Width              : %s%s%s\n" "$C_BOLD" "$C_RESET" "$C2" "$MAP_W" "$C_RESET"
-    printf "  %s[3]%s ◆ Height             : %s%s%s\n" "$C_BOLD" "$C_RESET" "$C2" "$MAP_H" "$C_RESET"
-    printf "  %s[4]%s ◆ Peaceful Mode      : %s%s%s\n" "$C_BOLD" "$C_RESET" "$C2" "$MAP_PEACE" "$C_RESET"
-    printf "  %s[5]%s ✦ Open Raw JSON File\n" "$C_BOLD" "$C_RESET"
-    printf "  %s[b]%s ◈ Return\n\n" "$C_BOLD" "$C_RESET"
+    print_setting_row "[1]" "◆" "Seed"               "${C2}${MAP_SEED}${C_RESET}"
+    print_setting_row "[2]" "◆" "Width"              "${C2}${MAP_W}${C_RESET}"
+    print_setting_row "[3]" "◆" "Height"             "${C2}${MAP_H}${C_RESET}"
+    print_setting_row "[4]" "◆" "Peaceful Mode"      "${C2}${MAP_PEACE}${C_RESET}"
+    print_setting_row "[5]" "✦" "Open Raw JSON File" "${C_DIM}editor${C_RESET}"
+    printf "  %s%s[b] ◈ Return%s\n\n" "$C_BOLD" "$C_RED" "$C_RESET"
 
     printf "%s▸ Select option: %s" "$C_BOLD" "$C_RESET"
     read -r opt || return
@@ -337,18 +360,17 @@ open_settings() {
     printf "%s%s⚙ LAUNCHER SETTINGS%s %s◈ #%s ▸ #%s (%s)%s\n\n" \
       "$C_BOLD" "$C1" "$C_RESET" "$C_DIM" "$HEX_START" "$HEX_END" "$THEME_NAME" "$C_RESET"
 
-    printf "  %s[1]%s ⚙ server-settings.json   %s(%s | max %s | cmds: %s)%s\n" \
-      "$C_BOLD" "$C_RESET" "$C2" "$SRV_NAME" "$SRV_MAXP" "$SRV_CMDS" "$C_RESET"
-    printf "  %s[2]%s ⚙ map-gen-settings.json  %s(seed: %s | peaceful: %s)%s\n" \
-      "$C_BOLD" "$C_RESET" "$C2" "$MAP_SEED" "$MAP_PEACE" "$C_RESET"
-    printf "  %s[3]%s ❖ Saves Folder           : %s%s%s\n" "$C_BOLD" "$C_RESET" "$C2" "$SAVES_DIR" "$C_RESET"
-    printf "  %s[4]%s ❖ Data Folder              : %s%s%s\n" "$C_BOLD" "$C_RESET" "$C2" "$DATA_DIR" "$C_RESET"
-    printf "  %s[5]%s ⚡ Factorio Binary        : %s%s%s\n" "$C_BOLD" "$C_RESET" "$C2" "$FACTORIO_BIN" "$C_RESET"
-    printf "  %s[6]%s ◆ Map-Gen Flag Mode      : %s%s%s %s(auto / on / off)%s\n" \
-      "$C_BOLD" "$C_RESET" "$C2" "$PASS_MAP_GEN" "$C_RESET" "$C_DIM" "$C_RESET"
-    printf "  %s[7]%s ✦ Theme Roll Mode        : %s%s%s\n" "$C_BOLD" "$C_RESET" "$C2" "$THEME_MODE" "$C_RESET"
-    printf "  %s[8]%s ✦ Reroll Theme Now       : %s#%s ▸ #%s%s\n" "$C_BOLD" "$C_RESET" "$C1" "$HEX_START" "$HEX_END" "$C_RESET"
-    printf "  %s[b]%s ◈ Return to Launcher\n\n" "$C_BOLD" "$C_RESET"
+    print_setting_row "[1]" "⚙" "server-settings.json"  "${C2}${SRV_NAME} | max ${SRV_MAXP} | cmds: ${SRV_CMDS}${C_RESET}"
+    print_setting_row "[2]" "⚙" "map-gen-settings.json" "${C2}seed: ${MAP_SEED} | peaceful: ${MAP_PEACE}${C_RESET}"
+    print_setting_row "[3]" "❖" "Saves Folder"          "${C2}${SAVES_DIR}${C_RESET}"
+    print_setting_row "[4]" "❖" "Data Folder"             "${C2}${DATA_DIR}${C_RESET}"
+    print_setting_row "[5]" "⚡" "Factorio Binary"       "${C2}${FACTORIO_BIN}${C_RESET}"
+    print_setting_row "[6]" "◆" "Map-Gen Flag Mode"     "${C2}${PASS_MAP_GEN}${C_RESET} ${C_DIM}(auto / on / off)${C_RESET}"
+    print_setting_row "[7]" "❖" "LAN HTTP Host"         "${C2}${LAN_HOST}${C_RESET}"
+    print_setting_row "[8]" "❖" "LAN HTTP Port"         "${C2}${LAN_PORT}${C_RESET}"
+    print_setting_row "[9]" "✦" "Theme Roll Mode"       "${C2}${THEME_MODE}${C_RESET}"
+    print_setting_row "[0]" "✦" "Reroll Theme Now"      "${C1}#${HEX_START}${C_RESET} ${C_DIM}▸${C_RESET} ${C2}#${HEX_END}${C_RESET}"
+    printf "  %s%s[b] ◈ Return to Launcher%s\n\n" "$C_BOLD" "$C_RED" "$C_RESET"
 
     printf "%s▸ Choose an option: %s" "$C_BOLD" "$C_RESET"
     read -r s_choice || return
@@ -384,6 +406,20 @@ open_settings() {
         esac
         ;;
       7)
+        printf "➤ New LAN HTTP host IP [%s]: " "$LAN_HOST"
+        read -r val || true
+        [ -n "${val:-}" ] && LAN_HOST="$val"
+        ;;
+      8)
+        printf "➤ New LAN HTTP port [%s]: " "$LAN_PORT"
+        read -r val || true
+        case "$val" in
+          '') ;;
+          *[!0-9]*) printf "%s◈ Must be a number.%s\n" "$C_RED" "$C_RESET"; sleep 1 ;;
+          *) LAN_PORT="$val" ;;
+        esac
+        ;;
+      9)
         if [ "$THEME_MODE" = "random" ]; then
           printf "➤ Lock theme (1=ff930f/fff95b, 2=9bafd9/103783, 3=38ef7d/11998e, 4=c471ed/f64f59, 5=4facfe/00f2fe): "
           read -r t_pick || true
@@ -396,7 +432,7 @@ open_settings() {
           pick_theme
         fi
         ;;
-      8)
+      0)
         THEME_MODE="random"
         pick_theme
         ;;
@@ -407,6 +443,118 @@ open_settings() {
         ;;
     esac
   done
+}
+
+fetch_lan_saves_menu() {
+  base_url="http://${LAN_HOST}:${LAN_PORT}/"
+  clear
+  printf "%s%s❖ LAN SAVE DOWNLOADER%s %s(%s)%s\n\n" "$C_BOLD" "$C1" "$C_RESET" "$C_DIM" "$base_url" "$C_RESET"
+  printf "%s▸ Fetching directory index via curl...%s\n" "$C2" "$C_RESET"
+
+  html_body=$(curl -fsSL --connect-timeout 4 --max-time 10 "$base_url" 2>/dev/null || true)
+  if [ -z "$html_body" ]; then
+    printf "%s◈ Failed to fetch HTML from %s%s\n" "$C_RED" "$base_url" "$C_RESET"
+    printf "Press Enter to return..."
+    read -r _ || true
+    return
+  fi
+
+  DL_NAMES=$(mktemp)
+  DL_HREFS=$(mktemp)
+
+  # Parse <li><a href="...">filename</a></li> entries for .zip files
+  printf '%s' "$html_body" | tr '\r\n' ' ' | grep -oE '<a[[:space:]]+[^>]*href="[^"]+\.zip"[^>]*>[^<]+</a>' | while IFS= read -r tag; do
+    href=$(printf '%s' "$tag" | sed -E 's/.*href="([^"]+)".*/\1/')
+    label=$(printf '%s' "$tag" | sed -E 's/.*>([^<]+)<\/a>.*/\1/' | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')
+    case "$label" in
+      *.zip)
+        printf '%s\n' "$label" >> "$DL_NAMES"
+        printf '%s\n' "$href" >> "$DL_HREFS"
+        ;;
+    esac
+  done || true
+
+  dl_count=$(wc -l < "$DL_NAMES" 2>/dev/null || echo 0)
+  if [ "$dl_count" -eq 0 ]; then
+    rm -f "$DL_NAMES" "$DL_HREFS"
+    DL_NAMES=""
+    DL_HREFS=""
+    printf "%s◈ No .zip save links found at %s%s\n" "$C_RED" "$base_url" "$C_RESET"
+    printf "Press Enter to return..."
+    read -r _ || true
+    return
+  fi
+
+  printf "\n%s%s%-5s %s%s\n" "$C1" "$C_BOLD" "◉" "AVAILABLE LAN SAVES" "$C_RESET"
+  printf "%s--------------------------------------------------------------------------------%s\n" "$C_DIM" "$C_RESET"
+
+  i=0
+  while IFS= read -r dname; do
+    i=$((i + 1))
+    printf "  %s[%s]%s %s%s%s\n" "$C1" "$i" "$C_RESET" "$C_BOLD" "$dname" "$C_RESET"
+  done < "$DL_NAMES"
+
+  printf "%s--------------------------------------------------------------------------------%s\n\n" "$C_DIM" "$C_RESET"
+  printf "➤ Enter number [1-%s] or exact filename (or %s%sb%s to cancel): " "$dl_count" "$C_BOLD" "$C_RED" "$C_RESET"
+  read -r pick || { rm -f "$DL_NAMES" "$DL_HREFS"; DL_NAMES=""; DL_HREFS=""; return; }
+
+  case "$pick" in
+    b|B|"")
+      rm -f "$DL_NAMES" "$DL_HREFS"
+      DL_NAMES=""
+      DL_HREFS=""
+      return
+      ;;
+  esac
+
+  chosen_name=""
+  chosen_href=""
+
+  case "$pick" in
+    *[!0-9]*)
+      line_num=$(awk -v target="$pick" '$0 == target { print NR; exit }' "$DL_NAMES" || true)
+      if [ -n "$line_num" ]; then
+        chosen_name=$(sed -n "${line_num}p" "$DL_NAMES")
+        chosen_href=$(sed -n "${line_num}p" "$DL_HREFS")
+      fi
+      ;;
+    *)
+      if [ "$pick" -ge 1 ] && [ "$pick" -le "$dl_count" ]; then
+        chosen_name=$(sed -n "${pick}p" "$DL_NAMES")
+        chosen_href=$(sed -n "${pick}p" "$DL_HREFS")
+      fi
+      ;;
+  esac
+
+  rm -f "$DL_NAMES" "$DL_HREFS"
+  DL_NAMES=""
+  DL_HREFS=""
+
+  if [ -z "$chosen_name" ]; then
+    printf "%s◈ Save '%s' not found in list.%s\n" "$C_RED" "$pick" "$C_RESET"
+    sleep 1
+    return
+  fi
+
+  mkdir -p "$SAVES_DIR"
+  case "$chosen_href" in
+    http://*|https://*) dl_url="$chosen_href" ;;
+    /*) dl_url="http://${LAN_HOST}:${LAN_PORT}${chosen_href}" ;;
+    *) dl_url="http://${LAN_HOST}:${LAN_PORT}/${chosen_href}" ;;
+  esac
+
+  out_file="$SAVES_DIR/$chosen_name"
+  printf "\n%s▸ Downloading:%s %s%s%s\n" "$C1" "$C_RESET" "$C_BOLD" "$chosen_name" "$C_RESET"
+  printf "%s▸ Destination: %s%s\n\n" "$C_DIM" "$out_file" "$C_RESET"
+
+  if wget --show-progress -O "$out_file" "$dl_url"; then
+    printf "\n%s✦ Downloaded to %s%s\n" "$C_GREEN" "$out_file" "$C_RESET"
+  else
+    printf "\n%s◈ wget download failed for %s%s\n" "$C_RED" "$chosen_name" "$C_RESET"
+    rm -f "$out_file"
+  fi
+  printf "Press Enter to continue..."
+  read -r _ || true
 }
 
 pick_theme
@@ -450,9 +598,11 @@ while true; do
 
   if [ ! -d "$SAVES_DIR" ]; then
     printf "%s◈ Error:%s Saves directory '%s' not found.\n" "$C_RED" "$C_RESET" "$SAVES_DIR"
-    printf "▸ Press %ss%s for settings, or %sq%s to quit: " "$C_BOLD" "$C_RESET" "$C_BOLD" "$C_RESET"
+    printf "▸ Press %sd%s LAN download, %ss%s settings, or %s%sq%s quit: " \
+      "$C_BOLD" "$C_RESET" "$C_BOLD" "$C_RESET" "$C_BOLD" "$C_RED" "$C_RESET"
     read -r err_choice || exit 1
     case "$err_choice" in
+      d|D) fetch_lan_saves_menu; continue ;;
       s|S) open_settings; continue ;;
       *) exit 1 ;;
     esac
@@ -464,10 +614,13 @@ while true; do
 
   if [ "$COUNT" -eq 0 ]; then
     rm -f "$TMP_LIST"
+    TMP_LIST=""
     printf "%s◈ No .zip save files found in '%s'.%s\n" "$C_RED" "$SAVES_DIR" "$C_RESET"
-    printf "▸ Press %ss%s for settings, or %sq%s to quit: " "$C_BOLD" "$C_RESET" "$C_BOLD" "$C_RESET"
+    printf "▸ Press %sd%s LAN download, %ss%s settings, or %s%sq%s quit: " \
+      "$C_BOLD" "$C_RESET" "$C_BOLD" "$C_RESET" "$C_BOLD" "$C_RED" "$C_RESET"
     read -r empty_choice || exit 1
     case "$empty_choice" in
+      d|D) fetch_lan_saves_menu; continue ;;
       s|S) open_settings; continue ;;
       *) exit 1 ;;
     esac
@@ -475,7 +628,7 @@ while true; do
 
   h_idx=$(pad_cell "◉" 5)
   h_name=$(pad_cell "SAVE FILE" $((NAME_MAX + 2)))
-  h_mod=$(pad_cell "MODIFIED" 23)
+  h_mod=$(pad_cell "MODIFIED" 21)
   printf "%s%s%s %s %s %s%s\n" "$C1" "$C_BOLD" "$h_idx" "$h_name" "$h_mod" "SIZE" "$C_RESET"
   printf "%s--------------------------------------------------------------------------------%s\n" "$C_DIM" "$C_RESET"
 
@@ -499,9 +652,9 @@ while true; do
 
     c_idx=$(pad_cell "[$idx]" 5)
     c_name=$(pad_cell "$shown_name" $((NAME_MAX + 2)))
-    c_time=$(pad_cell "$mod_time" 12)
+    c_time=$(pad_cell "$mod_time" 10)
 
-    printf "%s%s%s %s%s%s%s %s%s%s%s %s%s%s%s\n" \
+    printf "%s%s%s %s%s%s%s %s%s%s %s%s%s %s%s%s\n" \
       "$C1" "$c_idx" "$C_RESET" \
       "$C_BOLD" "$c_name" "$C_RESET" \
       "$C1" "$mod_date" "$C_RESET" \
@@ -516,31 +669,40 @@ while true; do
     cat "$LONG_NOTES"
   fi
   rm -f "$LONG_NOTES"
+  LONG_NOTES=""
   printf "\n"
 
   while true; do
-    printf "%s▸ Select save [1-%s], %ss%s settings, or %sq%s quit: %s" \
-      "$C_BOLD" "$COUNT" "$C1" "$C_RESET" "$C2" "$C_RESET" "$C_RESET"
-    read -r choice || { rm -f "$TMP_LIST"; exit 1; }
+    printf "%s▸ Select [1-%s], %sd%s LAN download, %ss%s settings, or %s%sq%s quit: %s" \
+      "$C_BOLD" "$COUNT" "$C1" "$C_RESET" "$C2" "$C_RESET" "$C_BOLD" "$C_RED" "$C_RESET" "$C_RESET"
+    read -r choice || { cleanup; exit 1; }
 
     case "$choice" in
+      d|D)
+        rm -f "$TMP_LIST"
+        TMP_LIST=""
+        fetch_lan_saves_menu
+        break
+        ;;
       s|S)
         rm -f "$TMP_LIST"
+        TMP_LIST=""
         open_settings
         break
         ;;
       q|Q)
-        rm -f "$TMP_LIST"
+        cleanup
         printf "%s◈ Exiting launcher.%s\n" "$C_DIM" "$C_RESET"
         exit 0
         ;;
       *[!0-9]*|"")
-        printf "%s◈ Invalid selection. Enter 1-%s, 's' for settings, or 'q' to quit.%s\n" "$C_RED" "$COUNT" "$C_RESET"
+        printf "%s◈ Invalid selection. Enter 1-%s, 'd' for LAN download, 's' for settings, or 'q' to quit.%s\n" "$C_RED" "$COUNT" "$C_RESET"
         ;;
       *)
         if [ "$choice" -ge 1 ] && [ "$choice" -le "$COUNT" ]; then
           selected=$(sed -n "${choice}p" "$TMP_LIST")
           rm -f "$TMP_LIST"
+          TMP_LIST=""
           save_path="$SAVES_DIR/$selected"
 
           use_mgs=0
