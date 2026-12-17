@@ -30,9 +30,20 @@ DL_TYPES=""
 DL_NAMES=""
 DL_HREFS=""
 ALL_IP_LINES=""
+FETCH_TMP=""
+CURL_PID=""
+
+stop_curl_job() {
+  if [ -n "${CURL_PID:-}" ]; then
+    kill "$CURL_PID" 2>/dev/null || true
+    wait "$CURL_PID" 2>/dev/null || true
+    CURL_PID=""
+  fi
+}
 
 cleanup() {
-  rm -f "${TMP_LIST:-}" "${LONG_NOTES:-}" "${DL_TYPES:-}" "${DL_NAMES:-}" "${DL_HREFS:-}" "${ALL_IP_LINES:-}"
+  stop_curl_job
+  rm -f "${TMP_LIST:-}" "${LONG_NOTES:-}" "${DL_TYPES:-}" "${DL_NAMES:-}" "${DL_HREFS:-}" "${ALL_IP_LINES:-}" "${FETCH_TMP:-}"
 }
 
 trap 'cleanup' EXIT INT TERM
@@ -114,6 +125,7 @@ format_mod_parts() {
   ss=$(printf '%s' "$hms" | cut -d':' -f3)
   printf '%s-%s-%s %s:%s:%s' "$dd" "$mm" "$yyyy" "$ss" "$min" "$hh"
 }
+
 url_encode() {
   awk '
     BEGIN {
@@ -552,6 +564,29 @@ parent_rel_path() {
   fi
 }
 
+fetch_with_spinner() {
+  target_url="$1"
+  out_file="$2"
+  frames='⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏'
+  step=0
+
+  curl -fsSL --connect-timeout 4 --max-time 10 "$target_url" -o "$out_file" 2>/dev/null &
+  CURL_PID=$!
+
+  while kill -0 "$CURL_PID" 2>/dev/null; do
+    idx=$(( (step % 10) + 1 ))
+    glyph=$(printf '%s' "$frames" | awk -v n="$idx" '{print $n}')
+    printf "\r%s%s %sConnecting to %s:%s...%s   " \
+      "$C_BOLD" "$C2" "$glyph" "$LAN_HOST" "$LAN_PORT" "$C_RESET"
+    step=$((step + 1))
+    sleep 0.08
+  done
+
+  wait "$CURL_PID" 2>/dev/null || true
+  CURL_PID=""
+  printf "\r                                                                \r"
+}
+
 fetch_lan_saves_menu() {
   rel_path=""
 
@@ -562,9 +597,21 @@ fetch_lan_saves_menu() {
     printf "%s%s❖ LAN SAVE EXPLORER%s %s(http://%s:%s/%s)%s\n\n" \
       "$C_BOLD" "$C1" "$C_RESET" "$C_DIM" "$LAN_HOST" "$LAN_PORT" "$rel_path" "$C_RESET"
 
-    html_body=$(curl -fsSL --connect-timeout 4 --max-time 10 "$cur_url" 2>/dev/null || true)
+    rm -f "${FETCH_TMP:-}"
+    FETCH_TMP=$(mktemp)
+    fetch_with_spinner "$cur_url" "$FETCH_TMP"
+
+    html_body=""
+    if [ -s "$FETCH_TMP" ]; then
+      html_body=$(cat "$FETCH_TMP")
+    fi
+    rm -f "$FETCH_TMP"
+    FETCH_TMP=""
+
     if [ -z "$html_body" ]; then
-      printf "%s◈ Failed to fetch HTML from %s%s\n" "$C_RED" "$cur_url" "$C_RESET"
+      printf "%s%s◈ SERVER IS OFFLINE%s %s(%s:%s)%s\n" \
+        "$C_BOLD" "$C_RED" "$C_RESET" "$C_DIM" "$LAN_HOST" "$LAN_PORT" "$C_RESET"
+      printf "%s▸ Could not reach %s%s\n\n" "$C_DIM" "$cur_url" "$C_RESET"
       if [ -n "$rel_path" ]; then
         printf "Press Enter to go back..."
         read -r _ || true
