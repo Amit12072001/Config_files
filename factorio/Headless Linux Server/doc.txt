@@ -1,0 +1,25 @@
+SCRIPT_VERSION="v1.6" — Version label shown in the header and settings menu.
+
+SAVES_DIR="./saves" — Folder where .zip save files are listed and downloaded.
+
+FACTORIO_BIN="./bin/x64/factorio" — Path to the Factorio server binary.
+
+DATA_DIR="./data" — Folder holding your JSON configuration files.
+
+SERVER_SETTINGS="./data/server-settings.json" — Path to server-settings.json.
+
+MAP_GEN_SETTINGS="./data/map-gen-settings.json" — Path to map-gen-settings.json.
+
+PASS_MAP_GEN="auto" — Whether to pass --map-gen-settings (auto, on, or off).
+
+THEME_MODE="random" — random rolls a color pair on launch; locked keeps LOCKED_THEME.
+
+LOCKED_THEME="1" — Default gradient pair (1–5) when THEME_MODE="locked".
+
+NAME_MAX=36 — Max save filename length in the table before truncating with ....
+
+IP_BOX_WIDTH=74 — Total character width of the IP address box.
+
+LAN_HOST="192.168.0.115" — Default IP/host for the LAN save downloader.
+
+LAN_PORT="8000" — Default port for the LAN save downloader.
