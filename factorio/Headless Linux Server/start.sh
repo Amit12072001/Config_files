@@ -48,10 +48,14 @@ hex_fg() {
 theme_pair() {
   case "$1" in
     1) printf 'ff930f fff95b Solar Flare' ;;
-    2) printf '9bafd9 103783 Deep Cobalt' ;;
+    2) printf '9bafd9 103783 Midnight Calm' ;;
     3) printf '38ef7d 11998e Emerald Pulse' ;;
     4) printf 'c471ed f64f59 Neon Violet' ;;
     5) printf '4facfe 00f2fe Cyber Cyan' ;;
+    6) printf 'F10D60  E3B01A Syber City' ;;
+    7) printf '696eff f8acff Lavender Dream' ;;
+    8) printf '595cff c6f8ff Electric Shore' ;;
+    9) printf '439cfb f187fb Neon Mirage' ;;
     *) printf 'ff930f fff95b Solar Flare' ;;
   esac
 }
@@ -61,7 +65,7 @@ pick_theme() {
     idx="$LOCKED_THEME"
   else
     seed=$(od -An -N2 -tu2 /dev/urandom 2>/dev/null | tr -d ' ' || date +%s)
-    idx=$(( (seed % 5) + 1 ))
+    idx=$(( (seed % 9) + 1 ))
   fi
 
   pair=$(theme_pair "$idx")
