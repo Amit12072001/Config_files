@@ -1,7 +1,8 @@
 #!/bin/sh
 set -eu
 
-# --- Default Configuration ---
+# --- Default Configuration (Edit these variables directly anytime) ---
+SCRIPT_VERSION="v1.6"
 SAVES_DIR="./saves"
 FACTORIO_BIN="./bin/x64/factorio"
 DATA_DIR="./data"
@@ -11,6 +12,7 @@ PASS_MAP_GEN="auto"
 THEME_MODE="random"
 LOCKED_THEME="1"
 NAME_MAX=36
+IP_BOX_WIDTH=74
 
 LAN_HOST="192.168.0.115"
 LAN_PORT="8000"
@@ -24,11 +26,13 @@ C_WHITE=$(printf '\033[38;2;245;248;255m')
 
 TMP_LIST=""
 LONG_NOTES=""
+DL_TYPES=""
 DL_NAMES=""
 DL_HREFS=""
+ALL_IP_LINES=""
 
 cleanup() {
-  rm -f "${TMP_LIST:-}" "${LONG_NOTES:-}" "${DL_NAMES:-}" "${DL_HREFS:-}"
+  rm -f "${TMP_LIST:-}" "${LONG_NOTES:-}" "${DL_TYPES:-}" "${DL_NAMES:-}" "${DL_HREFS:-}" "${ALL_IP_LINES:-}"
 }
 
 trap 'cleanup' EXIT INT TERM
@@ -171,14 +175,18 @@ gather_specs() {
   DISK_INFO=$(df -h . 2>/dev/null | awk 'NR==2 {print $3 " / " $2 " (" $5 ")"}' || echo "N/A")
 
   PRIMARY_IP=$(ip route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src") print $(i+1)}' | head -n1 || true)
-  ALL_IPS=$(ip -4 -o addr show scope global 2>/dev/null | awk '{split($4, a, "/"); print a[1] " (" $2 ")"}' | paste -sd ', ' - 2>/dev/null || true)
 
-  if [ -z "$ALL_IPS" ]; then
-    ALL_IPS=$(hostname -I 2>/dev/null | xargs || echo "N/A")
+  rm -f "${ALL_IP_LINES:-}"
+  ALL_IP_LINES=$(mktemp)
+  ip -4 -o addr show scope global 2>/dev/null | awk '{split($4, a, "/"); print a[1] "\t" $2}' > "$ALL_IP_LINES" || true
+
+  if [ ! -s "$ALL_IP_LINES" ]; then
+    hostname -I 2>/dev/null | tr ' ' '\n' | awk 'NF {print $1 "\tnet"}' > "$ALL_IP_LINES" || true
   fi
-  if [ -z "$PRIMARY_IP" ]; then
-    PRIMARY_IP=$(printf '%s' "$ALL_IPS" | awk '{print $1}')
+  if [ -z "$PRIMARY_IP" ] && [ -s "$ALL_IP_LINES" ]; then
+    PRIMARY_IP=$(head -n1 "$ALL_IP_LINES" | cut -f1)
   fi
+  [ -z "$PRIMARY_IP" ] && PRIMARY_IP="N/A"
 
   UP_TIME=$(uptime -p 2>/dev/null | sed 's/^up //' || uptime | awk -F',' '{print $1}')
 
@@ -188,6 +196,47 @@ gather_specs() {
   fi
 
   read_factorio_configs
+}
+
+print_ip_box() {
+  inner_w=$((IP_BOX_WIDTH - 2))
+  border_eq=$(printf '%*s' "$inner_w" '' | tr ' ' '=')
+
+  printf "%s%s+%s+%s\n" "$C_BOLD" "$C1" "$border_eq" "$C_RESET"
+
+  p_plain="  PRIMARY IP  ➤   ${PRIMARY_IP}"
+  p_len=$(awk -v s="$p_plain" 'BEGIN { print length(s) }')
+  p_pad=$((inner_w - p_len))
+  [ "$p_pad" -lt 0 ] && p_pad=0
+  printf "%s%s|%s  %s%sPRIMARY IP  ➤%s   %s%s%s%s%*s %s%s|%s\n" \
+    "$C_BOLD" "$C1" "$C_RESET" \
+    "$C_BOLD" "$C_WHITE" "$C_RESET" \
+    "$C_BOLD" "$C2" "$PRIMARY_IP" "$C_RESET" \
+    "$p_pad" '' \
+    "$C_BOLD" "$C1" "$C_RESET"
+
+  if [ -s "$ALL_IP_LINES" ]; then
+    while IFS=$(printf '\t') read -r ip_addr iface_name; do
+      [ -z "$ip_addr" ] && continue
+      row_plain="  ▸ ${ip_addr}  (${iface_name})"
+      row_len=$(awk -v s="$row_plain" 'BEGIN { print length(s) }')
+      if [ "$row_len" -gt "$inner_w" ]; then
+        row_plain=$(shorten_name "$row_plain" "$inner_w")
+        row_len=$(awk -v s="$row_plain" 'BEGIN { print length(s) }')
+      fi
+      r_pad=$((inner_w - row_len))
+      [ "$r_pad" -lt 0 ] && r_pad=0
+      printf "%s%s|%s  %s▸%s %s%s%s %s(%s)%s%*s %s%s|%s\n" \
+        "$C_BOLD" "$C1" "$C_RESET" \
+        "$C2" "$C_RESET" \
+        "$C_BOLD" "$C_WHITE" "$ip_addr" \
+        "$C_DIM" "$iface_name" "$C_RESET" \
+        "$r_pad" '' \
+        "$C_BOLD" "$C1" "$C_RESET"
+    done < "$ALL_IP_LINES"
+  fi
+
+  printf "%s%s+%s+%s\n\n" "$C_BOLD" "$C1" "$border_eq" "$C_RESET"
 }
 
 print_setting_row() {
@@ -357,8 +406,8 @@ open_settings() {
   while true; do
     read_factorio_configs
     clear
-    printf "%s%s⚙ LAUNCHER SETTINGS%s %s◈ #%s ▸ #%s (%s)%s\n\n" \
-      "$C_BOLD" "$C1" "$C_RESET" "$C_DIM" "$HEX_START" "$HEX_END" "$THEME_NAME" "$C_RESET"
+    printf "%s%s⚙ LAUNCHER SETTINGS %s%s %s◈ #%s ▸ #%s (%s)%s\n\n" \
+      "$C_BOLD" "$C1" "$SCRIPT_VERSION" "$C_RESET" "$C_DIM" "$HEX_START" "$HEX_END" "$THEME_NAME" "$C_RESET"
 
     print_setting_row "[1]" "⚙" "server-settings.json"  "${C2}${SRV_NAME} | max ${SRV_MAXP} | cmds: ${SRV_CMDS}${C_RESET}"
     print_setting_row "[2]" "⚙" "map-gen-settings.json" "${C2}seed: ${MAP_SEED} | peaceful: ${MAP_PEACE}${C_RESET}"
@@ -445,116 +494,203 @@ open_settings() {
   done
 }
 
-fetch_lan_saves_menu() {
-  base_url="http://${LAN_HOST}:${LAN_PORT}/"
-  clear
-  printf "%s%s❖ LAN SAVE DOWNLOADER%s %s(%s)%s\n\n" "$C_BOLD" "$C1" "$C_RESET" "$C_DIM" "$base_url" "$C_RESET"
-  printf "%s▸ Fetching directory index via curl...%s\n" "$C2" "$C_RESET"
-
-  html_body=$(curl -fsSL --connect-timeout 4 --max-time 10 "$base_url" 2>/dev/null || true)
-  if [ -z "$html_body" ]; then
-    printf "%s◈ Failed to fetch HTML from %s%s\n" "$C_RED" "$base_url" "$C_RESET"
-    printf "Press Enter to return..."
-    read -r _ || true
-    return
-  fi
-
-  DL_NAMES=$(mktemp)
-  DL_HREFS=$(mktemp)
-
-  # Parse <li><a href="...">filename</a></li> entries for .zip files
-  printf '%s' "$html_body" | tr '\r\n' ' ' | grep -oE '<a[[:space:]]+[^>]*href="[^"]+\.zip"[^>]*>[^<]+</a>' | while IFS= read -r tag; do
-    href=$(printf '%s' "$tag" | sed -E 's/.*href="([^"]+)".*/\1/')
-    label=$(printf '%s' "$tag" | sed -E 's/.*>([^<]+)<\/a>.*/\1/' | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')
-    case "$label" in
-      *.zip)
-        printf '%s\n' "$label" >> "$DL_NAMES"
-        printf '%s\n' "$href" >> "$DL_HREFS"
-        ;;
-    esac
-  done || true
-
-  dl_count=$(wc -l < "$DL_NAMES" 2>/dev/null || echo 0)
-  if [ "$dl_count" -eq 0 ]; then
-    rm -f "$DL_NAMES" "$DL_HREFS"
-    DL_NAMES=""
-    DL_HREFS=""
-    printf "%s◈ No .zip save links found at %s%s\n" "$C_RED" "$base_url" "$C_RESET"
-    printf "Press Enter to return..."
-    read -r _ || true
-    return
-  fi
-
-  printf "\n%s%s%-5s %s%s\n" "$C1" "$C_BOLD" "◉" "AVAILABLE LAN SAVES" "$C_RESET"
-  printf "%s--------------------------------------------------------------------------------%s\n" "$C_DIM" "$C_RESET"
-
-  i=0
-  while IFS= read -r dname; do
-    i=$((i + 1))
-    printf "  %s[%s]%s %s%s%s\n" "$C1" "$i" "$C_RESET" "$C_BOLD" "$dname" "$C_RESET"
-  done < "$DL_NAMES"
-
-  printf "%s--------------------------------------------------------------------------------%s\n\n" "$C_DIM" "$C_RESET"
-  printf "➤ Enter number [1-%s] or exact filename (or %s%sb%s to cancel): " "$dl_count" "$C_BOLD" "$C_RED" "$C_RESET"
-  read -r pick || { rm -f "$DL_NAMES" "$DL_HREFS"; DL_NAMES=""; DL_HREFS=""; return; }
-
-  case "$pick" in
-    b|B|"")
-      rm -f "$DL_NAMES" "$DL_HREFS"
-      DL_NAMES=""
-      DL_HREFS=""
-      return
+build_dl_url() {
+  cur_path="$1"
+  href="$2"
+  case "$href" in
+    http://*|https://*)
+      printf '%s' "$href"
       ;;
-  esac
-
-  chosen_name=""
-  chosen_href=""
-
-  case "$pick" in
-    *[!0-9]*)
-      line_num=$(awk -v target="$pick" '$0 == target { print NR; exit }' "$DL_NAMES" || true)
-      if [ -n "$line_num" ]; then
-        chosen_name=$(sed -n "${line_num}p" "$DL_NAMES")
-        chosen_href=$(sed -n "${line_num}p" "$DL_HREFS")
-      fi
+    /*)
+      printf 'http://%s:%s%s' "$LAN_HOST" "$LAN_PORT" "$href"
       ;;
     *)
-      if [ "$pick" -ge 1 ] && [ "$pick" -le "$dl_count" ]; then
-        chosen_name=$(sed -n "${pick}p" "$DL_NAMES")
-        chosen_href=$(sed -n "${pick}p" "$DL_HREFS")
-      fi
+      printf 'http://%s:%s/%s%s' "$LAN_HOST" "$LAN_PORT" "$cur_path" "$href"
       ;;
   esac
+}
 
-  rm -f "$DL_NAMES" "$DL_HREFS"
-  DL_NAMES=""
-  DL_HREFS=""
-
-  if [ -z "$chosen_name" ]; then
-    printf "%s◈ Save '%s' not found in list.%s\n" "$C_RED" "$pick" "$C_RESET"
-    sleep 1
-    return
-  fi
-
-  mkdir -p "$SAVES_DIR"
-  case "$chosen_href" in
-    http://*|https://*) dl_url="$chosen_href" ;;
-    /*) dl_url="http://${LAN_HOST}:${LAN_PORT}${chosen_href}" ;;
-    *) dl_url="http://${LAN_HOST}:${LAN_PORT}/${chosen_href}" ;;
-  esac
-
-  out_file="$SAVES_DIR/$chosen_name"
-  printf "\n%s▸ Downloading:%s %s%s%s\n" "$C1" "$C_RESET" "$C_BOLD" "$chosen_name" "$C_RESET"
-  printf "%s▸ Destination: %s%s\n\n" "$C_DIM" "$out_file" "$C_RESET"
-
-  if wget --show-progress -O "$out_file" "$dl_url"; then
-    printf "\n%s✦ Downloaded to %s%s\n" "$C_GREEN" "$out_file" "$C_RESET"
+parent_rel_path() {
+  p="$1"
+  p=$(printf '%s' "$p" | sed 's:/*$::')
+  if [ -z "$p" ] || ! printf '%s' "$p" | grep -q '/'; then
+    printf ''
   else
-    printf "\n%s◈ wget download failed for %s%s\n" "$C_RED" "$chosen_name" "$C_RESET"
-    rm -f "$out_file"
+    printf '%s/' "$(printf '%s' "$p" | sed 's:/[^/]*$::')"
   fi
-  printf "Press Enter to continue..."
-  read -r _ || true
+}
+
+fetch_lan_saves_menu() {
+  rel_path=""
+
+  while true; do
+    cur_url="http://${LAN_HOST}:${LAN_PORT}/${rel_path}"
+    clear
+    printf "%s%s❖ LAN SAVE EXPLORER%s %s(%s)%s\n\n" "$C_BOLD" "$C1" "$C_RESET" "$C_DIM" "$cur_url" "$C_RESET"
+
+    html_body=$(curl -fsSL --connect-timeout 4 --max-time 10 "$cur_url" 2>/dev/null || true)
+    if [ -z "$html_body" ]; then
+      printf "%s◈ Failed to fetch HTML from %s%s\n" "$C_RED" "$cur_url" "$C_RESET"
+      if [ -n "$rel_path" ]; then
+        printf "Press Enter to go back..."
+        read -r _ || true
+        rel_path=$(parent_rel_path "$rel_path")
+        continue
+      fi
+      printf "Press Enter to return..."
+      read -r _ || true
+      return
+    fi
+
+    rm -f "${DL_TYPES:-}" "${DL_NAMES:-}" "${DL_HREFS:-}"
+    DL_TYPES=$(mktemp)
+    DL_NAMES=$(mktemp)
+    DL_HREFS=$(mktemp)
+
+    printf '%s' "$html_body" | tr '\r\n' ' ' | grep -oE '<a[[:space:]]+[^>]*href="[^"]+"[^>]*>[^<]+</a>' | while IFS= read -r tag; do
+      href=$(printf '%s' "$tag" | sed -E 's/.*href="([^"]+)".*/\1/')
+      label=$(printf '%s' "$tag" | sed -E 's/.*>([^<]+)<\/a>.*/\1/' | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')
+
+      case "$label" in
+        ""|"."|".."|"Parent Directory") continue ;;
+      esac
+
+      case "$href" in
+        "?"*|"/") continue ;;
+      esac
+
+      case "$href" in
+        */)
+          clean_dir=$(printf '%s' "$label" | sed 's:/*$::')
+          [ -n "$clean_dir" ] || continue
+          printf 'DIR\n' >> "$DL_TYPES"
+          printf '%s\n' "$clean_dir" >> "$DL_NAMES"
+          printf '%s\n' "$href" >> "$DL_HREFS"
+          ;;
+        *.zip|*.ZIP)
+          printf 'ZIP\n' >> "$DL_TYPES"
+          printf '%s\n' "$label" >> "$DL_NAMES"
+          printf '%s\n' "$href" >> "$DL_HREFS"
+          ;;
+      esac
+    done || true
+
+    dl_count=$(wc -l < "$DL_NAMES" 2>/dev/null || echo 0)
+
+    printf "%s%s%-5s %-8s %s%s\n" "$C1" "$C_BOLD" "◉" "TYPE" "NAME" "$C_RESET"
+    printf "%s--------------------------------------------------------------------------------%s\n" "$C_DIM" "$C_RESET"
+
+    if [ "$dl_count" -eq 0 ]; then
+      printf "  %s◈ No folders or .zip save files in this directory.%s\n" "$C_DIM" "$C_RESET"
+    else
+      i=0
+      while IFS= read -r dname; do
+        i=$((i + 1))
+        dtype=$(sed -n "${i}p" "$DL_TYPES")
+        c_idx=$(pad_cell "[$i]" 5)
+        if [ "$dtype" = "DIR" ]; then
+          c_type=$(pad_cell "❖ DIR" 8)
+          printf "%s%s%s %s%s%s %s%s/%s\n" \
+            "$C1" "$c_idx" "$C_RESET" \
+            "$C2" "$c_type" "$C_RESET" \
+            "$C_BOLD" "$dname" "$C_RESET"
+        else
+          c_type=$(pad_cell "✦ ZIP" 8)
+          printf "%s%s%s %s%s%s %s%s%s\n" \
+            "$C1" "$c_idx" "$C_RESET" \
+            "$C_GREEN" "$c_type" "$C_RESET" \
+            "$C_BOLD" "$dname" "$C_RESET"
+        fi
+      done < "$DL_NAMES"
+    fi
+
+    printf "%s--------------------------------------------------------------------------------%s\n\n" "$C_DIM" "$C_RESET"
+    if [ -n "$rel_path" ]; then
+      printf "➤ Select [#/name], %s..%s / %su%s back, or %s%sb%s launcher: " \
+        "$C1" "$C_RESET" "$C2" "$C_RESET" "$C_BOLD" "$C_RED" "$C_RESET"
+    else
+      printf "➤ Select [#/name] to open folder or download .zip (or %s%sb%s launcher): " \
+        "$C_BOLD" "$C_RED" "$C_RESET"
+    fi
+
+    read -r pick || {
+      rm -f "$DL_TYPES" "$DL_NAMES" "$DL_HREFS"
+      DL_TYPES=""; DL_NAMES=""; DL_HREFS=""
+      return
+    }
+
+    case "$pick" in
+      b|B)
+        rm -f "$DL_TYPES" "$DL_NAMES" "$DL_HREFS"
+        DL_TYPES=""; DL_NAMES=""; DL_HREFS=""
+        return
+        ;;
+      ".."|u|U)
+        rm -f "$DL_TYPES" "$DL_NAMES" "$DL_HREFS"
+        DL_TYPES=""; DL_NAMES=""; DL_HREFS=""
+        if [ -n "$rel_path" ]; then
+          rel_path=$(parent_rel_path "$rel_path")
+        else
+          return
+        fi
+        continue
+        ;;
+      "")
+        continue
+        ;;
+    esac
+
+    line_num=""
+    case "$pick" in
+      *[!0-9]*)
+        clean_pick=$(printf '%s' "$pick" | sed 's:/*$::')
+        line_num=$(awk -v target="$clean_pick" '$0 == target { print NR; exit }' "$DL_NAMES" || true)
+        ;;
+      *)
+        if [ "$pick" -ge 1 ] && [ "$pick" -le "$dl_count" ]; then
+          line_num="$pick"
+        fi
+        ;;
+    esac
+
+    if [ -z "$line_num" ]; then
+      rm -f "$DL_TYPES" "$DL_NAMES" "$DL_HREFS"
+      DL_TYPES=""; DL_NAMES=""; DL_HREFS=""
+      printf "%s◈ Entry '%s' not found.%s\n" "$C_RED" "$pick" "$C_RESET"
+      sleep 1
+      continue
+    fi
+
+    chosen_type=$(sed -n "${line_num}p" "$DL_TYPES")
+    chosen_name=$(sed -n "${line_num}p" "$DL_NAMES")
+    chosen_href=$(sed -n "${line_num}p" "$DL_HREFS")
+
+    rm -f "$DL_TYPES" "$DL_NAMES" "$DL_HREFS"
+    DL_TYPES=""; DL_NAMES=""; DL_HREFS=""
+
+    if [ "$chosen_type" = "DIR" ]; then
+      clean_dir=$(printf '%s' "$chosen_name" | sed 's:/*$::')
+      rel_path="${rel_path}${clean_dir}/"
+      continue
+    fi
+
+    dl_url=$(build_dl_url "$rel_path" "$chosen_href")
+    mkdir -p "$SAVES_DIR"
+    out_file="$SAVES_DIR/$chosen_name"
+
+    printf "\n%s▸ Downloading:%s %s%s%s\n" "$C1" "$C_RESET" "$C_BOLD" "$chosen_name" "$C_RESET"
+    printf "%s▸ Destination: %s%s\n\n" "$C_DIM" "$out_file" "$C_RESET"
+
+    if wget --show-progress -O "$out_file" "$dl_url"; then
+      printf "\n%s✦ Downloaded to %s%s\n" "$C_GREEN" "$out_file" "$C_RESET"
+    else
+      printf "\n%s◈ wget download failed for %s%s\n" "$C_RED" "$chosen_name" "$C_RESET"
+      rm -f "$out_file"
+    fi
+    printf "Press Enter to continue..."
+    read -r _ || true
+    return
+  done
 }
 
 pick_theme
@@ -568,18 +704,10 @@ while true; do
   printf "%s%s | |_  / _ \\| |     | || | | | |_) || | | | |%s\n" "$C_BOLD" "$C2" "$C_RESET"
   printf "%s%s |  _|/ ___ \\ |___  | || |_| |  _ < | | |_| |%s\n" "$C_BOLD" "$C2" "$C_RESET"
   printf "%s%s |_| /_/   \\_\\____| |_| \\___/|_| \\_\\___\\___/%s\n" "$C_BOLD" "$C2" "$C_RESET"
-  printf "%s%s   ❖ DEDICATED SERVER LAUNCHER ❖ %s (#%s ▸ #%s)%s\n\n" \
-    "$C_BOLD" "$C1" "$THEME_NAME" "$HEX_START" "$HEX_END" "$C_RESET"
+  printf "%s%s   ❖ DEDICATED SERVER LAUNCHER %s ❖ %s (#%s ▸ #%s)%s\n\n" \
+    "$C_BOLD" "$C1" "$SCRIPT_VERSION" "$THEME_NAME" "$HEX_START" "$HEX_END" "$C_RESET"
 
-  ALL_IPS_TRIM=$(printf '%s' "$ALL_IPS" | cut -c1-44)
-  printf "%s%s+==========================================================================+%s\n" "$C_BOLD" "$C1" "$C_RESET"
-  printf "%s%s|%s  %s%sPRIMARY IP  ➤%s   %s%s%-16s%s   %sALL:%s %-25s %s%s|%s\n" \
-    "$C_BOLD" "$C1" "$C_RESET" \
-    "$C_BOLD" "$C_WHITE" "$C_RESET" \
-    "$C_BOLD" "$C2" "$PRIMARY_IP" "$C_RESET" \
-    "$C_BOLD" "$C_WHITE" "$ALL_IPS_TRIM" \
-    "$C_BOLD" "$C1" "$C_RESET"
-  printf "%s%s+==========================================================================+%s\n\n" "$C_BOLD" "$C1" "$C_RESET"
+  print_ip_box
 
   printf "%s%s+-[ ◈ SERVER TELEMETRY & DATA CONFIG ]-------------------------------------+%s\n" "$C_DIM" "$C2" "$C_RESET"
   printf "%s|%s  %sHOST:%s     %-24s %sUPTIME:%s   %-23s %s|%s\n" \
