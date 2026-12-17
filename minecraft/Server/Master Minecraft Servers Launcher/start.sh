@@ -5,8 +5,6 @@
 # ==========================================
 
 ROOT_DIR="."
-LAUNCHER_STATE_FILE="./.launcher_state.conf"
-
 ACTIVE_SERVER_DIR=""
 CONFIG_FILE=""
 PROPS_FILE=""
@@ -38,7 +36,6 @@ invalid_choice() {
     sleep 1
 }
 
-# Small helper to fetch URL content to stdout using curl or wget
 fetch_url() {
     if command -v curl >/dev/null 2>&1; then
         curl -fsSL "$1"
@@ -49,7 +46,6 @@ fetch_url() {
     fi
 }
 
-# Download a file to disk using wget (preferred) or curl
 download_file() {
     url="$1"
     dest="$2"
@@ -63,7 +59,7 @@ download_file() {
     fi
 }
 
-print_banner() {
+print_art() {
     clear
     printf "\033[38;2;0;240;255m  ███╗   ███╗██╗███╗   ██╗███████╗ ██████╗██████╗  █████╗ ███████╗████████╗\033[0m\n"
     printf "\033[38;2;45;198;255m  ████╗ ████║██║████╗  ██║██╔════╝██╔════╝██╔══██╗██╔══██╗██╔════╝╚══██╔══╝\033[0m\n"
@@ -71,6 +67,10 @@ print_banner() {
     printf "\033[38;2;165;105;240m  ██║╚██╔╝██║██║██║╚██╗██║██╔══╝  ██║     ██╔══██╗██╔══██║██╔══╝     ██║   \033[0m\n"
     printf "\033[38;2;215;82;205m  ██║ ╚═╝ ██║██║██║ ╚████║███████╗╚██████╗██║  ██║██║  ██║██║        ██║   \033[0m\n"
     printf "\033[38;2;255;75;175m  ╚═╝     ╚═╝╚═╝╚═╝  ╚═══╝╚══════╝ ╚═════╝╚═╝  ╚═╝╚═╝  ╚═╝╚═╝        ╚═╝   \033[0m\n"
+}
+
+print_banner() {
+    print_art
     printf "  %b┌─────────────────────────────────────────────────────────────────────────┐%b\n" "$C_DIM" "$C_RESET"
     printf "  %b│%b  %bServer:%b %b%-18s%b %bJAR:%b %b%-14s%b %bRAM:%b %b%-9s%b %b│%b\n" \
         "$C_DIM" "$C_RESET" \
@@ -110,18 +110,33 @@ GUI_MODE="$GUI_MODE"
 EOF
 }
 
-save_state() {
-    printf "ROOT_DIR=\"%s\"\nACTIVE_SERVER_DIR=\"%s\"\n" "$ROOT_DIR" "$ACTIVE_SERVER_DIR" > "$LAUNCHER_STATE_FILE"
-}
+get_folder_stats() {
+    srv_dir="$1"
+    # Detect world folder name from server.properties if present
+    lvl_name="world"
+    if [ -f "${srv_dir}/server.properties" ]; then
+        parsed_lvl=$(grep "^level-name=" "${srv_dir}/server.properties" | head -n 1 | cut -d'=' -f2-)
+        [ -n "$parsed_lvl" ] && lvl_name="$parsed_lvl"
+    fi
 
-load_state() {
-    if [ -f "$LAUNCHER_STATE_FILE" ]; then
-        . "$LAUNCHER_STATE_FILE"
+    save_path="${srv_dir}/${lvl_name}"
+    if [ -d "$save_path" ]; then
+        save_size=$(du -sh "$save_path" 2>/dev/null | cut -f1)
+        # Check level.dat first, fallback to world folder mtime
+        target_file="$save_path"
+        [ -f "${save_path}/level.dat" ] && target_file="${save_path}/level.dat"
+        last_played=$(date -r "$target_file" "+%Y-%m-%d %H:%M" 2>/dev/null || echo "unknown")
+    else
+        save_size="0B"
+        last_played="never"
     fi
 }
 
 list_server_folders() {
     idx=0
+    printf "  %b%-4s %-22s %-10s %-10s %-18s%b\n" "$C_DIM" "#" "SERVER NAME" "STATUS" "SAVE SIZE" "LAST PLAYED" "$C_RESET"
+    printf "  %b─────────────────────────────────────────────────────────────────────────%b\n" "$C_DIM" "$C_RESET"
+
     for entry in "$ROOT_DIR"/*; do
         if [ -d "$entry" ]; then
             name="${entry%/}"
@@ -130,11 +145,21 @@ list_server_folders() {
                 .*|"" ) continue ;;
             esac
             idx=$((idx + 1))
-            has_jar="no jar"
+
+            status="no jar"
+            status_col="$C_DIM"
             if ls "$entry"/*.jar >/dev/null 2>&1; then
-                has_jar="has .jar"
+                status="ready"
+                status_col="$C_CYAN"
             fi
-            printf "  %b%2d)%b %-28s %b(%s)%b\n" "$C_GREEN" "$idx" "$C_RESET" "$name" "$C_DIM" "$has_jar" "$C_RESET"
+
+            get_folder_stats "$entry"
+            printf "  %b%2d)%b  %-22s %b%-10s%b %b%-10s%b %b%-18s%b\n" \
+                "$C_GREEN" "$idx" "$C_RESET" \
+                "$name" \
+                "$status_col" "$status" "$C_RESET" \
+                "$C_YELLOW" "$save_size" "$C_RESET" \
+                "$C_PURPLE" "$last_played" "$C_RESET"
         fi
     done
     return "$idx"
@@ -162,44 +187,29 @@ get_folder_by_index() {
 
 select_server_menu() {
     while true; do
-        clear
-        printf "\033[38;2;0;240;255m  ▸ SELECT MINECRAFT SERVER FOLDER\033[0m\n"
-        printf "  %bRoot Folder: %b%s%b\n" "$C_DIM" "$C_CYAN" "$ROOT_DIR" "$C_RESET"
-        printf "  %b─────────────────────────────────────────────────────────────────────────%b\n\n" "$C_DIM" "$C_RESET"
+        print_art
+        printf "  %b┌─────────────────────────────────────────────────────────────────────────┐%b\n" "$C_DIM" "$C_RESET"
+        printf "  %b│%b                    %b▸ SERVER FOLDER SELECTOR%b                             %b│%b\n" "$C_DIM" "$C_RESET" "$C_CYAN" "$C_RESET" "$C_DIM" "$C_RESET"
+        printf "  %b└─────────────────────────────────────────────────────────────────────────┘%b\n\n" "$C_DIM" "$C_RESET"
 
-        if [ ! -d "$ROOT_DIR" ]; then
-            printf "  %b[!] Root folder '%s' does not exist.%b\n\n" "$C_RED" "$ROOT_DIR" "$C_RESET"
-        else
-            list_server_folders
-            count=$?
-            if [ "$count" -eq 0 ]; then
-                printf "  %b[!] No server folders found inside '%s'.%b\n\n" "$C_YELLOW" "$ROOT_DIR" "$C_RESET"
-            else
-                printf "\n"
-            fi
+        list_server_folders
+        count=$?
+        if [ "$count" -eq 0 ]; then
+            printf "\n  %b[!] No server folders found in this directory.%b\n" "$C_YELLOW" "$C_RESET"
         fi
 
-        printf "  %b c)%b Change Root Folder Path\n" "$C_CYAN" "$C_RESET"
-        printf "  %b n)%b Create New Server Folder\n" "$C_PURPLE" "$C_RESET"
+        printf "\n  %b n)%b Create New Server Folder\n" "$C_PURPLE" "$C_RESET"
         printf "  %b q)%b Exit Launcher\n\n" "$C_RED" "$C_RESET"
 
         prompt_input "  Choose server # or option > "
         sel="$REPLY"
 
         case "$sel" in
-            c|C)
-                prompt_input "  Enter root folder path (e.g., /home/user/minecraft server's): "
-                if [ -n "$REPLY" ]; then
-                    ROOT_DIR="$REPLY"
-                    save_state
-                fi
-                ;;
             n|N)
-                prompt_input "  New folder name inside '$ROOT_DIR': "
+                prompt_input "  New folder name: "
                 if [ -n "$REPLY" ]; then
                     mkdir -p "${ROOT_DIR}/${REPLY}"
                     ACTIVE_SERVER_DIR="${ROOT_DIR}/${REPLY}"
-                    save_state
                     load_server_config
                     return 0
                 fi
@@ -215,7 +225,6 @@ select_server_menu() {
                 chosen=$(get_folder_by_index "$sel")
                 if [ -n "$chosen" ]; then
                     ACTIVE_SERVER_DIR="$chosen"
-                    save_state
                     load_server_config
                     return 0
                 else
@@ -227,16 +236,139 @@ select_server_menu() {
 }
 
 # ==========================================
+# Mods & Plugins Manager
+# ==========================================
+
+mods_menu() {
+    mods_dir="${ACTIVE_SERVER_DIR}/mods"
+    if [ -d "${ACTIVE_SERVER_DIR}/plugins" ] && [ ! -d "$mods_dir" ]; then
+        mods_dir="${ACTIVE_SERVER_DIR}/plugins"
+    fi
+
+    while true; do
+        print_banner
+        printf "  %b▸ MODS / PLUGINS MANAGER%b\n" "$C_PURPLE" "$C_RESET"
+        printf "  %bFolder: %b%s%b\n" "$C_DIM" "$C_CYAN" "$mods_dir" "$C_RESET"
+        printf "  %b────────────────────────────────────────%b\n\n" "$C_DIM" "$C_RESET"
+
+        mkdir -p "$mods_dir"
+        mod_count=0
+        for f in "$mods_dir"/*.jar "$mods_dir"/*.jar.disabled; do
+            [ -f "$f" ] || continue
+            mod_count=$((mod_count + 1))
+            fname="${f##*/}"
+            fsize=$(du -h "$f" 2>/dev/null | cut -f1)
+            case "$fname" in
+                *.disabled)
+                    printf "  %b%2d)%b %b[OFF]%b %-36s %b(%s)%b\n" "$C_DIM" "$mod_count" "$C_RESET" "$C_RED" "$C_RESET" "$fname" "$C_DIM" "$fsize" "$C_RESET"
+                    ;;
+                *)
+                    printf "  %b%2d)%b %b[ON] %b %-36s %b(%s)%b\n" "$C_GREEN" "$mod_count" "$C_RESET" "$C_GREEN" "$C_RESET" "$fname" "$C_DIM" "$fsize" "$C_RESET"
+                    ;;
+            esac
+        done
+
+        if [ "$mod_count" -eq 0 ]; then
+            printf "  %bNo mods/plugins installed yet.%b\n" "$C_DIM" "$C_RESET"
+        fi
+
+        printf "\n  %b a)%b Add Mod/Plugin from URL (wget)\n" "$C_CYAN" "$C_RESET"
+        printf "  %b t)%b Toggle Mod/Plugin ON/OFF\n" "$C_YELLOW" "$C_RESET"
+        printf "  %b d)%b Delete Mod/Plugin\n" "$C_RED" "$C_RESET"
+        printf "  %b f)%b Switch folder (mods <-> plugins)\n" "$C_PURPLE" "$C_RESET"
+        printf "  %b q)%b Back to Server Menu\n\n" "$C_RED" "$C_RESET"
+
+        prompt_input "  Select option > "
+        case "$REPLY" in
+            a|A)
+                prompt_input "  Direct .jar download URL (or 'q' to cancel): "
+                m_url="$REPLY"
+                case "$m_url" in
+                    ""|q|Q) continue ;;
+                esac
+                default_name=$(basename "$m_url" | cut -d'?' -f1)
+                prompt_input "  Save as filename [default: ${default_name}]: "
+                m_name="${REPLY:-$default_name}"
+                case "$m_name" in
+                    *.jar) ;;
+                    *) m_name="${m_name}.jar" ;;
+                esac
+                printf "\n  %bDownloading %s ...%b\n\n" "$C_CYAN" "$m_name" "$C_RESET"
+                if download_file "$m_url" "${mods_dir}/${m_name}"; then
+                    printf "\n  %b[✓] Added '%s'!%b\n" "$C_GREEN" "$m_name" "$C_RESET"
+                else
+                    rm -f "${mods_dir}/${m_name}" 2>/dev/null
+                    printf "\n  %b[!] Download failed.%b\n" "$C_RED" "$C_RESET"
+                fi
+                pause_key
+                ;;
+            t|T)
+                prompt_input "  Enter mod # to toggle ON/OFF: "
+                target="$REPLY"
+                i=0
+                found=""
+                for f in "$mods_dir"/*.jar "$mods_dir"/*.jar.disabled; do
+                    [ -f "$f" ] || continue
+                    i=$((i + 1))
+                    if [ "$i" -eq "$target" ] 2>/dev/null; then
+                        found="$f"
+                        break
+                    fi
+                done
+                if [ -n "$found" ]; then
+                    case "$found" in
+                        *.disabled) mv "$found" "${found%.disabled}" ;;
+                        *) mv "$found" "${found}.disabled" ;;
+                    esac
+                else
+                    invalid_choice "$target"
+                fi
+                ;;
+            d|D)
+                prompt_input "  Enter mod # to delete: "
+                target="$REPLY"
+                i=0
+                found=""
+                for f in "$mods_dir"/*.jar "$mods_dir"/*.jar.disabled; do
+                    [ -f "$f" ] || continue
+                    i=$((i + 1))
+                    if [ "$i" -eq "$target" ] 2>/dev/null; then
+                        found="$f"
+                        break
+                    fi
+                done
+                if [ -n "$found" ]; then
+                    prompt_input "  Delete '${found##*/}'? [y/N]: "
+                    case "$REPLY" in
+                        [Yy]*) rm -f "$found" ;;
+                    esac
+                else
+                    invalid_choice "$target"
+                fi
+                ;;
+            f|F)
+                if [ "$mods_dir" = "${ACTIVE_SERVER_DIR}/mods" ]; then
+                    mods_dir="${ACTIVE_SERVER_DIR}/plugins"
+                else
+                    mods_dir="${ACTIVE_SERVER_DIR}/mods"
+                fi
+                ;;
+            q|Q) return ;;
+            *) invalid_choice "$REPLY" ;;
+        esac
+    done
+}
+
+# ==========================================
 # Version Installer (Vanilla / Paper / Fabric)
 # ==========================================
 
 install_vanilla_version() {
     print_banner
     printf "  %b▸ INSTALL OFFICIAL VANILLA SERVER%b\n" "$C_GREEN" "$C_RESET"
-    printf "  %bTarget Folder: %b%s%b\n" "$C_DIM" "$C_PURPLE" "$ACTIVE_SERVER_DIR" "$C_RESET"
     printf "  %b────────────────────────────────────────%b\n\n" "$C_DIM" "$C_RESET"
 
-    prompt_input "  Minecraft version (e.g., 1.21.4, 1.20.4, 1.19.4, or 'latest'): "
+    prompt_input "  Minecraft version (e.g., 1.21.4, 1.20.4, or 'latest'): "
     mc_ver="$REPLY"
     case "$mc_ver" in
         ""|q|Q) return ;;
@@ -245,37 +377,29 @@ install_vanilla_version() {
     printf "\n  %bFetching Mojang version manifest...%b\n" "$C_CYAN" "$C_RESET"
     manifest=$(fetch_url "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json")
     if [ -z "$manifest" ]; then
-        printf "  %b[!] Could not reach Mojang API. Check your internet connection.%b\n" "$C_RED" "$C_RESET"
+        printf "  %b[!] Could not reach Mojang API.%b\n" "$C_RED" "$C_RESET"
         pause_key
         return
     fi
 
     if [ "$mc_ver" = "latest" ]; then
         mc_ver=$(printf "%s" "$manifest" | sed -n 's/.*"release": *"\([^"]*\)".*/\1/p' | head -n 1)
-        printf "  %bLatest release: %s%b\n" "$C_YELLOW" "$mc_ver" "$C_RESET"
     fi
 
     ver_json_url=$(printf "%s" "$manifest" | tr '{}' '\n\n' | grep "\"id\": *\"${mc_ver}\"" | sed -n 's/.*"url": *"\([^"]*\)".*/\1/p' | head -n 1)
     if [ -z "$ver_json_url" ]; then
-        printf "  %b[!] Version '%s' not found in Mojang manifest.%b\n" "$C_RED" "$mc_ver" "$C_RESET"
+        printf "  %b[!] Version '%s' not found.%b\n" "$C_RED" "$mc_ver" "$C_RESET"
         pause_key
         return
     fi
 
     ver_meta=$(fetch_url "$ver_json_url")
     server_url=$(printf "%s" "$ver_meta" | sed -n 's/.*"server": *{[^}]*"url": *"\([^"]*\)".*/\1/p' | head -n 1)
-    if [ -z "$server_url" ]; then
-        printf "  %b[!] No official server JAR found for version '%s'.%b\n" "$C_RED" "$mc_ver" "$C_RESET"
-        pause_key
-        return
-    fi
-
     out_name="server.jar"
     prompt_input "  Save as filename [default: server.jar]: "
     [ -n "$REPLY" ] && out_name="$REPLY"
     out_file="${ACTIVE_SERVER_DIR}/${out_name}"
 
-    printf "\n  %bDownloading Vanilla %s -> %s ...%b\n\n" "$C_CYAN" "$mc_ver" "$out_file" "$C_RESET"
     if download_file "$server_url" "$out_file"; then
         JAR_FILE="$out_name"
         save_server_config
@@ -290,7 +414,6 @@ install_vanilla_version() {
 install_paper_version() {
     print_banner
     printf "  %b▸ INSTALL PAPERMC SERVER%b\n" "$C_CYAN" "$C_RESET"
-    printf "  %bTarget Folder: %b%s%b\n" "$C_DIM" "$C_PURPLE" "$ACTIVE_SERVER_DIR" "$C_RESET"
     printf "  %b────────────────────────────────────────%b\n\n" "$C_DIM" "$C_RESET"
 
     prompt_input "  Minecraft version (e.g., 1.21.4, 1.20.4): "
@@ -299,30 +422,20 @@ install_paper_version() {
         ""|q|Q) return ;;
     esac
 
-    printf "\n  %bFetching latest Paper build for %s...%b\n" "$C_CYAN" "$mc_ver" "$C_RESET"
     builds_json=$(fetch_url "https://api.papermc.io/v2/projects/paper/versions/${mc_ver}/builds")
-    if [ -z "$builds_json" ]; then
-        printf "  %b[!] PaperMC build not found for version '%s'.%b\n" "$C_RED" "$mc_ver" "$C_RESET"
-        pause_key
-        return
-    fi
-
     latest_build=$(printf "%s" "$builds_json" | sed -n 's/.*"build":\([0-9]*\).*/\1/p' | tail -n 1)
     if [ -z "$latest_build" ]; then
-        printf "  %b[!] Could not parse latest Paper build number.%b\n" "$C_RED" "$C_RESET"
+        printf "  %b[!] PaperMC build not found for '%s'.%b\n" "$C_RED" "$mc_ver" "$C_RESET"
         pause_key
         return
     fi
 
-    paper_jar="paper-${mc_ver}-${latest_build}.jar"
-    paper_url="https://api.papermc.io/v2/projects/paper/versions/${mc_ver}/builds/${latest_build}/downloads/${paper_jar}"
-
+    paper_url="https://api.papermc.io/v2/projects/paper/versions/${mc_ver}/builds/${latest_build}/downloads/paper-${mc_ver}-${latest_build}.jar"
     out_name="server.jar"
     prompt_input "  Save as filename [default: server.jar]: "
     [ -n "$REPLY" ] && out_name="$REPLY"
     out_file="${ACTIVE_SERVER_DIR}/${out_name}"
 
-    printf "\n  %bDownloading Paper %s (build %s) -> %s ...%b\n\n" "$C_CYAN" "$mc_ver" "$latest_build" "$out_file" "$C_RESET"
     if download_file "$paper_url" "$out_file"; then
         JAR_FILE="$out_name"
         save_server_config
@@ -337,7 +450,6 @@ install_paper_version() {
 install_fabric_version() {
     print_banner
     printf "  %b▸ INSTALL FABRIC SERVER%b\n" "$C_PURPLE" "$C_RESET"
-    printf "  %bTarget Folder: %b%s%b\n" "$C_DIM" "$C_PURPLE" "$ACTIVE_SERVER_DIR" "$C_RESET"
     printf "  %b────────────────────────────────────────%b\n\n" "$C_DIM" "$C_RESET"
 
     prompt_input "  Minecraft version (e.g., 1.21.4, 1.20.4): "
@@ -346,30 +458,47 @@ install_fabric_version() {
         ""|q|Q) return ;;
     esac
 
-    printf "\n  %bFetching latest Fabric loader & installer versions...%b\n" "$C_CYAN" "$C_RESET"
     loader_ver=$(fetch_url "https://meta.fabricmc.net/v2/versions/loader" | sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' | head -n 1)
     inst_ver=$(fetch_url "https://meta.fabricmc.net/v2/versions/installer" | sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' | head -n 1)
-
-    if [ -z "$loader_ver" ] || [ -z "$inst_ver" ]; then
-        printf "  %b[!] Could not reach Fabric Meta API.%b\n" "$C_RED" "$C_RESET"
-        pause_key
-        return
-    fi
-
     fabric_url="https://meta.fabricmc.net/v2/versions/loader/${mc_ver}/${loader_ver}/${inst_ver}/server/jar"
+
     out_name="fabric-server.jar"
     prompt_input "  Save as filename [default: fabric-server.jar]: "
     [ -n "$REPLY" ] && out_name="$REPLY"
     out_file="${ACTIVE_SERVER_DIR}/${out_name}"
 
-    printf "\n  %bDownloading Fabric %s (loader %s) -> %s ...%b\n\n" "$C_CYAN" "$mc_ver" "$loader_ver" "$out_file" "$C_RESET"
     if download_file "$fabric_url" "$out_file"; then
         JAR_FILE="$out_name"
         save_server_config
         printf "\n  %b[✓] Installed Fabric %s as '%s'!%b\n" "$C_GREEN" "$mc_ver" "$out_name" "$C_RESET"
     else
         rm -f "$out_file" 2>/dev/null
-        printf "\n  %b[!] Download failed (check if version '%s' is supported by Fabric).%b\n" "$C_RED" "$mc_ver" "$C_RESET"
+        printf "\n  %b[!] Download failed.%b\n" "$C_RED" "$C_RESET"
+    fi
+    pause_key
+}
+
+download_jar_menu() {
+    print_banner
+    printf "  %b▸ DOWNLOAD SERVER JAR (WGET)%b\n" "$C_CYAN" "$C_RESET"
+    printf "  %b────────────────────────────────────────%b\n\n" "$C_DIM" "$C_RESET"
+
+    prompt_input "  Download URL (.jar, or 'q' to cancel): "
+    case "$REPLY" in
+        ""|q|Q) return ;;
+    esac
+    url="$REPLY"
+
+    prompt_input "  Save as filename [default: ${JAR_FILE}]: "
+    out_file="${ACTIVE_SERVER_DIR}/${REPLY:-$JAR_FILE}"
+
+    if download_file "$url" "$out_file"; then
+        JAR_FILE="${out_file##*/}"
+        save_server_config
+        printf "\n  %b[✓] Saved '%s'.%b\n" "$C_GREEN" "$JAR_FILE" "$C_RESET"
+    else
+        rm -f "$out_file" 2>/dev/null
+        printf "\n  %b[!] Download failed.%b\n" "$C_RED" "$C_RESET"
     fi
     pause_key
 }
@@ -434,33 +563,6 @@ set_prop() {
     else
         printf "%s=%s\n" "$key" "$val" >> "$PROPS_FILE"
     fi
-}
-
-download_jar_menu() {
-    print_banner
-    printf "  %b▸ DOWNLOAD SERVER JAR (WGET)%b\n" "$C_CYAN" "$C_RESET"
-    printf "  %bTarget Folder: %b%s%b\n" "$C_DIM" "$C_PURPLE" "$ACTIVE_SERVER_DIR" "$C_RESET"
-    printf "  %b────────────────────────────────────────%b\n\n" "$C_DIM" "$C_RESET"
-
-    prompt_input "  Download URL (.jar, or 'q' to cancel): "
-    case "$REPLY" in
-        ""|q|Q) printf "  %bCancelled.%b\n" "$C_YELLOW" "$C_RESET"; pause_key; return ;;
-    esac
-    url="$REPLY"
-
-    prompt_input "  Save as filename [default: ${JAR_FILE}]: "
-    out_file="${ACTIVE_SERVER_DIR}/${REPLY:-$JAR_FILE}"
-
-    printf "\n  %bDownloading to %s ...%b\n\n" "$C_CYAN" "$out_file" "$C_RESET"
-    if download_file "$url" "$out_file"; then
-        JAR_FILE="${out_file##*/}"
-        save_server_config
-        printf "\n  %b[✓] Saved '%s' in %s.%b\n" "$C_GREEN" "$JAR_FILE" "$ACTIVE_SERVER_DIR" "$C_RESET"
-    else
-        rm -f "$out_file" 2>/dev/null
-        printf "\n  %b[!] Download failed.%b\n" "$C_RED" "$C_RESET"
-    fi
-    pause_key
 }
 
 ram_menu() {
@@ -596,7 +698,6 @@ start_server() {
     done
 }
 
-load_state
 select_server_menu
 
 while true; do
@@ -607,7 +708,7 @@ while true; do
     printf "  %b 2)%b RAM, JVM & Launcher Settings\n" "$C_CYAN" "$C_RESET"
     printf "  %b 3)%b Game Settings (server.properties)\n" "$C_PINK" "$C_RESET"
     printf "  %b 4)%b Install / Download Server Version\n" "$C_PURPLE" "$C_RESET"
-    printf "  %b 5)%b Switch Server Folder\n" "$C_YELLOW" "$C_RESET"
+    printf "  %b 5)%b Manage Mods / Plugins\n" "$C_YELLOW" "$C_RESET"
     printf "  %b q)%b Back to Folder Picker\n\n" "$C_RED" "$C_RESET"
 
     prompt_input "  Choose an option > "
@@ -616,7 +717,7 @@ while true; do
         2) ram_menu ;;
         3) game_settings_menu ;;
         4) install_menu ;;
-        5) select_server_menu ;;
+        5) mods_menu ;;
         q|Q) select_server_menu ;;
         *) invalid_choice "$REPLY" ;;
     esac
