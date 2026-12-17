@@ -2,7 +2,7 @@
 set -eu
 
 # --- Default Configuration (Edit these variables directly anytime) ---
-SCRIPT_VERSION="v1.6"
+SCRIPT_VERSION="v1.7"
 SAVES_DIR="./saves"
 FACTORIO_BIN="./bin/x64/factorio"
 DATA_DIR="./data"
@@ -106,6 +106,29 @@ format_mod_parts() {
   mm=$(printf '%s' "$ymd" | cut -d'-' -f2)
   dd=$(printf '%s' "$ymd" | cut -d'-' -f3)
   printf '%s-%s-%s %s' "$dd" "$mm" "$yyyy" "$hms"
+}
+
+url_encode() {
+  awk '
+    BEGIN {
+      for (i = 0; i < 256; i++) {
+        ord[sprintf("%c", i)] = i
+      }
+    }
+    {
+      out = ""
+      n = length($0)
+      for (i = 1; i <= n; i++) {
+        c = substr($0, i, 1)
+        if (c ~ /[A-Za-z0-9_.~\/-]/ || c == "%") {
+          out = out c
+        } else {
+          out = out sprintf("%%%02X", ord[c])
+        }
+      }
+      print out
+    }
+  '
 }
 
 json_get_val() {
@@ -502,10 +525,13 @@ build_dl_url() {
       printf '%s' "$href"
       ;;
     /*)
-      printf 'http://%s:%s%s' "$LAN_HOST" "$LAN_PORT" "$href"
+      enc_href=$(printf '%s' "$href" | url_encode)
+      printf 'http://%s:%s%s' "$LAN_HOST" "$LAN_PORT" "$enc_href"
       ;;
     *)
-      printf 'http://%s:%s/%s%s' "$LAN_HOST" "$LAN_PORT" "$cur_path" "$href"
+      enc_rel=$(printf '%s' "$cur_path" | url_encode)
+      enc_href=$(printf '%s' "$href" | url_encode)
+      printf 'http://%s:%s/%s%s' "$LAN_HOST" "$LAN_PORT" "$enc_rel" "$enc_href"
       ;;
   esac
 }
@@ -524,9 +550,11 @@ fetch_lan_saves_menu() {
   rel_path=""
 
   while true; do
-    cur_url="http://${LAN_HOST}:${LAN_PORT}/${rel_path}"
+    enc_rel=$(printf '%s' "$rel_path" | url_encode)
+    cur_url="http://${LAN_HOST}:${LAN_PORT}/${enc_rel}"
     clear
-    printf "%s%s❖ LAN SAVE EXPLORER%s %s(%s)%s\n\n" "$C_BOLD" "$C1" "$C_RESET" "$C_DIM" "$cur_url" "$C_RESET"
+    printf "%s%s❖ LAN SAVE EXPLORER%s %s(http://%s:%s/%s)%s\n\n" \
+      "$C_BOLD" "$C1" "$C_RESET" "$C_DIM" "$LAN_HOST" "$LAN_PORT" "$rel_path" "$C_RESET"
 
     html_body=$(curl -fsSL --connect-timeout 4 --max-time 10 "$cur_url" 2>/dev/null || true)
     if [ -z "$html_body" ]; then
