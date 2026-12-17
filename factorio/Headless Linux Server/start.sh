@@ -1,7 +1,6 @@
 #!/bin/sh
 set -eu
 
-# --- Default Configuration ---
 SAVES_DIR="./saves"
 FACTORIO_BIN="./bin/x64/factorio"
 DATA_DIR="./data"
@@ -10,7 +9,7 @@ MAP_GEN_SETTINGS="./data/map-gen-settings.json"
 PASS_MAP_GEN="auto"
 THEME_MODE="random"
 LOCKED_THEME="1"
-NAME_MAX=34
+NAME_MAX=36
 
 C_RESET=$(printf '\033[0m')
 C_BOLD=$(printf '\033[1m')
@@ -141,17 +140,42 @@ gather_specs() {
   read_factorio_configs
 }
 
+pad_cell() {
+  str="$1"
+  width="$2"
+  len=$(awk -v s="$str" 'BEGIN { print length(s) }')
+  if [ "$len" -ge "$width" ]; then
+    printf '%s' "$str"
+  else
+    pad=$((width - len))
+    printf '%s%*s' "$str" "$pad" ''
+  fi
+}
+
 shorten_name() {
   name="$1"
   max="$2"
-  len=$(printf '%s' "$name" | awk '{print length($0)}')
+  len=$(awk -v s="$name" 'BEGIN { print length(s) }')
   if [ "$len" -le "$max" ]; then
     printf '%s' "$name"
   else
     keep=$((max - 3))
     prefix=$(printf '%s' "$name" | cut -c1-"$keep")
-    printf '%s…' "$prefix"
+    printf '%s...' "$prefix"
   fi
+}
+
+format_mod_parts() {
+  raw=$(stat -c "%y" "$1" | cut -d'.' -f1)
+  ymd=$(printf '%s' "$raw" | awk '{print $1}')
+  hms=$(printf '%s' "$raw" | awk '{print $2}')
+  yyyy=$(printf '%s' "$ymd" | cut -d'-' -f1)
+  mm=$(printf '%s' "$ymd" | cut -d'-' -f2)
+  dd=$(printf '%s' "$ymd" | cut -d'-' -f3)
+  hh=$(printf '%s' "$hms" | cut -d':' -f1)
+  mi=$(printf '%s' "$hms" | cut -d':' -f2)
+  ss=$(printf '%s' "$hms" | cut -d':' -f3)
+  printf '%s-%s-%s %s:%s:%s(24)' "$dd" "$mm" "$yyyy" "$ss" "$mi" "$hh"
 }
 
 edit_server_settings_menu() {
@@ -391,7 +415,6 @@ while true; do
   gather_specs
   clear
 
-  # --- Gradient ASCII Banner ---
   printf "%s%s  _____  _    ____ _____ ___  ____  ___ ___%s\n" "$C_BOLD" "$C1" "$C_RESET"
   printf "%s%s |  ___|/ \\  / ___|_   _/ _ \\|  _ \\|_ _/ _ \\%s\n" "$C_BOLD" "$C1" "$C_RESET"
   printf "%s%s | |_  / _ \\| |     | || | | | |_) || | | | |%s\n" "$C_BOLD" "$C2" "$C_RESET"
@@ -400,7 +423,6 @@ while true; do
   printf "%s%s   ❖ DEDICATED SERVER LAUNCHER ❖ %s (#%s ▸ #%s)%s\n\n" \
     "$C_BOLD" "$C1" "$THEME_NAME" "$HEX_START" "$HEX_END" "$C_RESET"
 
-  # --- Dedicated Big Bold Local IP Box ---
   ALL_IPS_TRIM=$(printf '%s' "$ALL_IPS" | cut -c1-44)
   printf "%s%s+==========================================================================+%s\n" "$C_BOLD" "$C1" "$C_RESET"
   printf "%s%s|%s  %s%sPRIMARY IP  ➤%s   %s%s%-16s%s   %sALL:%s %-25s %s%s|%s\n" \
@@ -411,7 +433,6 @@ while true; do
     "$C_BOLD" "$C1" "$C_RESET"
   printf "%s%s+==========================================================================+%s\n\n" "$C_BOLD" "$C1" "$C_RESET"
 
-  # --- Server Specs & Config Panel ---
   printf "%s%s+-[ ◈ SERVER TELEMETRY & DATA CONFIG ]-------------------------------------+%s\n" "$C_DIM" "$C2" "$C_RESET"
   printf "%s|%s  %sHOST:%s     %-24s %sUPTIME:%s   %-23s %s|%s\n" \
     "$C_DIM" "$C_RESET" "$C1" "$C_RESET" "$HOST_NAME" "$C2" "$C_RESET" "$UP_TIME" "$C_DIM" "$C_RESET"
@@ -452,8 +473,11 @@ while true; do
     esac
   fi
 
-  printf "%s%s%-5s %-36s %-20s %s%s\n" "$C1" "$C_BOLD" "◉" "SAVE FILE" "MODIFIED" "SIZE" "$C_RESET"
-  printf "%s----------------------------------------------------------------------------%s\n" "$C_DIM" "$C_RESET"
+  h_idx=$(pad_cell "◉" 5)
+  h_name=$(pad_cell "SAVE FILE" $((NAME_MAX + 2)))
+  h_mod=$(pad_cell "MODIFIED" 23)
+  printf "%s%s%s %s %s %s%s\n" "$C1" "$C_BOLD" "$h_idx" "$h_name" "$h_mod" "SIZE" "$C_RESET"
+  printf "%s--------------------------------------------------------------------------------%s\n" "$C_DIM" "$C_RESET"
 
   LONG_NOTES=$(mktemp)
   has_long=0
@@ -462,23 +486,30 @@ while true; do
   while IFS= read -r fname; do
     idx=$((idx + 1))
     fullpath="$SAVES_DIR/$fname"
-    mod_date=$(stat -c "%y" "$fullpath" | cut -d'.' -f1)
+    mod_fmt=$(format_mod_parts "$fullpath")
+    mod_date=$(printf '%s' "$mod_fmt" | awk '{print $1}')
+    mod_time=$(printf '%s' "$mod_fmt" | awk '{print $2}')
     size_hr=$(numfmt --to=iec-i --suffix=B "$(stat -c "%s" "$fullpath")" 2>/dev/null || stat -c "%s" "$fullpath")
-    shown_name=$(shorten_name "$fname" "$NAME_MAX")
 
+    shown_name=$(shorten_name "$fname" "$NAME_MAX")
     if [ "$shown_name" != "$fname" ]; then
       has_long=1
       printf "  %s◎ [%s]%s %s%s%s\n" "$C1" "$idx" "$C_RESET" "$C_BOLD" "$fname" "$C_RESET" >> "$LONG_NOTES"
     fi
 
-    printf "%s%-5s%s %s%-36s%s %s%-20s%s %s%s%s\n" \
-      "$C1" "[$idx]" "$C_RESET" \
-      "$C_BOLD" "$shown_name" "$C_RESET" \
-      "$C_DIM" "$mod_date" "$C_RESET" \
-      "$C2" "$size_hr" "$C_RESET"
+    c_idx=$(pad_cell "[$idx]" 5)
+    c_name=$(pad_cell "$shown_name" $((NAME_MAX + 2)))
+    c_time=$(pad_cell "$mod_time" 12)
+
+    printf "%s%s%s %s%s%s%s %s%s%s%s %s%s%s%s\n" \
+      "$C1" "$c_idx" "$C_RESET" \
+      "$C_BOLD" "$c_name" "$C_RESET" \
+      "$C1" "$mod_date" "$C_RESET" \
+      "$C2" "$c_time" "$C_RESET" \
+      "$C_GREEN" "$size_hr" "$C_RESET"
   done < "$TMP_LIST"
 
-  printf "%s----------------------------------------------------------------------------%s\n" "$C_DIM" "$C_RESET"
+  printf "%s--------------------------------------------------------------------------------%s\n" "$C_DIM" "$C_RESET"
 
   if [ "$has_long" -eq 1 ]; then
     printf "\n%s%s✦ FULL SAVE NAMES (TRUNCATED ABOVE)%s\n" "$C_BOLD" "$C2" "$C_RESET"
