@@ -109,9 +109,11 @@ format_mod_parts() {
   yyyy=$(printf '%s' "$ymd" | cut -d'-' -f1)
   mm=$(printf '%s' "$ymd" | cut -d'-' -f2)
   dd=$(printf '%s' "$ymd" | cut -d'-' -f3)
-  printf '%s-%s-%s %s' "$dd" "$mm" "$yyyy" "$hms"
+  hh=$(printf '%s' "$hms" | cut -d':' -f1)
+  min=$(printf '%s' "$hms" | cut -d':' -f2)
+  ss=$(printf '%s' "$hms" | cut -d':' -f3)
+  printf '%s-%s-%s %s:%s:%s' "$dd" "$mm" "$yyyy" "$ss" "$min" "$hh"
 }
-
 url_encode() {
   awk '
     BEGIN {
