@@ -759,28 +759,44 @@ install_paper_version() {
   printf "  %b▸ INSTALL PAPERMC SERVER%b\n" "$C_PRIMARY" "$C_RESET"
   printf "  %b───────────────────────────────────────────────────────────────────────────%b\n\n" "$C_DIM" "$C_RESET"
 
-  prompt_input "  Minecraft version (e.g., 1.21.4, 1.20.4, 'b' back): "
+  prompt_input "  Minecraft version (e.g., 1.21.4, 26.3, 'b' back): "
   mc_ver="$REPLY"
   case "$mc_ver" in
   "" | b | B) return ;;
   q | Q) master_quit ;;
   esac
 
-  builds_json=$(fetch_url "https://api.papermc.io/v2/projects/paper/versions/${mc_ver}/builds")
-  latest_build=$(printf "%s" "$builds_json" | sed -n 's/.*"build":\([0-9]*\).*/\1/p' | tail -n 1)
-  if [ -z "$latest_build" ]; then
+  ua="server-manager/1.0.0 (contact@example.com)"
+  api_base="https://fill.papermc.io/v3/projects/paper/versions"
+  api_url="${api_base}/${mc_ver}/builds"
+  builds_json=$(curl -fsSL -H "User-Agent: $ua" "$api_url" 2>/dev/null)
+
+  if [ -z "$builds_json" ] || printf "%s" "$builds_json" | grep -q '"ok":false'; then
     printf "  %b[!] PaperMC build not found for '%s'.%b\n" "$C_ERR" "$mc_ver" "$C_RESET"
     pause_key
     return
   fi
 
-  paper_url="https://api.papermc.io/v2/projects/paper/versions/${mc_ver}/builds/${latest_build}/downloads/paper-${mc_ver}-${latest_build}.jar"
+  if command -v jq >/dev/null 2>&1; then
+    latest_build=$(printf "%s" "$builds_json" | jq -r '(first(.[] | select(.channel == "STABLE")) // .[0]) | .id // empty')
+    paper_url=$(printf "%s" "$builds_json" | jq -r '(first(.[] | select(.channel == "STABLE")) // .[0]) | .downloads."server:default".url // empty')
+  else
+    latest_build=$(printf "%s" "$builds_json" | grep -o '"id":[0-9]*' | head -n 1 | cut -d':' -f2)
+    paper_url=$(printf "%s" "$builds_json" | grep -o '"url":"https://[^"]*\.jar"' | head -n 1 | cut -d'"' -f4)
+  fi
+
+  if [ -z "$latest_build" ] || [ -z "$paper_url" ]; then
+    printf "  %b[!] No valid PaperMC build found for '%s'.%b\n" "$C_ERR" "$mc_ver" "$C_RESET"
+    pause_key
+    return
+  fi
+
   out_name="server.jar"
   prompt_input "  Save as filename [default: server.jar]: "
   [ -n "$REPLY" ] && out_name="$REPLY"
   out_file="${ACTIVE_SERVER_DIR}/${out_name}"
 
-  if download_file "$paper_url" "$out_file"; then
+  if curl -fL -H "User-Agent: $ua" -o "$out_file" "$paper_url"; then
     JAR_FILE="$out_name"
     save_server_config
     printf "\n  %b[✓] Installed Paper %s (build %s) as '%s'!%b\n" "$C_OK" "$mc_ver" "$latest_build" "$out_name" "$C_RESET"
